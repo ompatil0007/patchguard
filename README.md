@@ -102,7 +102,7 @@ diff text ─▶ parse_diff ─▶ rules engine ─▶ risk + verdict ─▶ Mar
                     optional validated LLM findings
 ```
 
-Core review/scan and token/struct inference: pure Python 3.10+
+Core review/scan and token/struct/taint inference: pure Python 3.10+
 standard library, no dependencies. Optional extras: `pip install
 'patchguard[ml]'` (numpy, for neural3m inference / struct training)
 and `'patchguard[train]'` (numpy + PyTorch, for retraining).
@@ -110,7 +110,7 @@ and `'patchguard[train]'` (numpy + PyTorch, for retraining).
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 129 tests
+python3 -m unittest discover -s tests -v   # 135 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule
@@ -178,7 +178,7 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2a neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md` (2a = neural3m, 2b = token features below).
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
-Tests: `python3 -m unittest discover -s tests` — 129 tests.
+Tests: `python3 -m unittest discover -s tests` — 135 tests.
 
 ## Self-driven sandbox mode (v1.1)
 
@@ -231,3 +231,21 @@ fixes. Gaps found and fixed: fresh-clone test discovery error
 (`test_bigtrain` relied on PYTHONPATH), CLI tracebacks on missing
 files, stale test counts/limits in this README, undeclared optional
 ML dependencies, and `--doctor` not reporting models/deps.
+
+## Step 4 data-flow / taint channel (2027-01-02)
+
+Intra-procedural taint analysis (`src/patchguard/taintfeat.py`, 84
+features / 85 params): sources (parameters, argv, input calls) ->
+propagation (alias/arith/cast/deref/call, kill on clean
+reassignment) -> guards/sanitisers on the tainted variable itself ->
+sinks by category, each flow recorded sanitised or not.
+`patchguard --taint FILE` prints the Step 4 ensemble score
+(0.90 token + 0.04 structural + 0.06 taint, validation-selected,
+Platt-calibrated, may abstain) plus the explainable source->sink
+flow list; retrain `patchguard --train-taint` (numpy, offline data).
+Honest test: ensemble paired AUC 0.558 (Step 3: 0.556), pair
+accuracy 0.738 (flat), length-controlled 0.675 (Step 3: 0.678);
+taint alone AUC 0.529, weak because ~half of pairs have identical
+taint features (fix invisible intra-procedurally). Marginal gain,
+recorded as such in `REAL_DATA_TRAINING.md`; the flow report is the
+durable value. Still a prioritisation signal, not a judge.

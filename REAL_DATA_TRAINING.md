@@ -328,3 +328,47 @@ to compare code against its patch, not to rank arbitrary functions;
 neural3m/big remain ranking signals. Still not a judge; the
 deterministic rule engine remains the verdict, and abstention hands
 uncertain cases to it / a human instead of guessing.
+
+## Step 4 data-flow / taint channel (2027-01-02)
+
+Tokens and sink/guard counts cannot follow a value, so Step 4 adds a
+real intra-procedural taint analysis (`src/patchguard/taintfeat.py`):
+sources (parameters, argv, recv/read/fgets/scanf/copy_from_user/
+getenv), propagation through assignments/aliasing/arithmetic/casts/
+deref/index/struct fields/call returns iterated to a fixpoint (kill
+on clean reassignment), sanitisers/guards checked on the tainted
+variable itself (bounds/NULL/length `if`, clamp/min,
+validate/sanitize/check calls), and sinks by category (copy, format,
+mem, exec, alloc-size, index/deref, free, return) recorded sanitised
+or not at that program point, with the explainable source->sink flow
+list printed by `patchguard --taint FILE`. 84 features (85 params,
+no length feature; finer density/severity features added after the
+first 72-feature version tied on ~half of pairs), pairwise ranking +
+BCE on paired PrimeVul train, 5-seed averaging, numpy training,
+stdlib inference. Token+structural+taint blend (0.90/0.04/0.06),
+Platt calibration and abstention band selected on paired validation
+only; test reported once. Retrain: `patchguard --train-taint`.
+
+Honest results -- a marginal gain, not a breakthrough:
+
+| Model | Paired valid AUC / pair acc | Paired test AUC / pair acc | Test pair acc, length-controlled |
+|---|---:|---:|---:|
+| taint alone | 0.544 / 0.548 | 0.529 / 0.552 | 0.420 (255 pairs) |
+| Step 3 ensemble | 0.566 / 0.769 | 0.556 / 0.738 | 0.678 (255 pairs) |
+| **Step 4 ensemble** | **0.569 / 0.769** | **0.558 / 0.738** | 0.675 (255 pairs) |
+
+Validation AUC improved (+0.002) and test AUC is +0.001 with pair
+accuracy flat; length-controlled pair accuracy is -0.004. Taint alone
+is weak and its length-controlled pair accuracy is below chance --
+about half of test pairs have identical taint features because the
+fix is invisible intra-procedurally (constant change, caller-side or
+inter-procedural check), which caps what this channel can see.
+Selective prediction: 63.9% coverage at accuracy 0.565 vs 0.541
+overall, Brier 0.248, ECE 0.007. Unpaired ranking still
+anti-correlates (ensemble AUC 0.353, taint alone 0.411): paired
+comparison only; neural3m/big remain ranking signals. The durable
+Step 4 value is the explainable unsanitised-flow report for a human,
+plus a small diverse channel -- still not a judge; the deterministic
+rule engine remains the verdict. Next honest step remains a
+pretrained code language model (download + heavier compute) or
+inter-procedural analysis, neither faked here.

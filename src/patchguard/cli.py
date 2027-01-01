@@ -101,7 +101,29 @@ def _run(argv: list[str] | None = None) -> int:
     p.add_argument("--struct", metavar="FILE",
                    help="score FILE with Step 3 ensemble "
                         "(token+structural, calibrated, may abstain)")
+    p.add_argument("--train-taint", action="store_true",
+                   help="Step 4: train data-flow/taint channel + "
+                        "calibrated token+structural+taint ensemble "
+                        "(numpy; offline data)")
+    p.add_argument("--taint", metavar="FILE",
+                   help="score FILE with Step 4 ensemble and print "
+                        "source->sink taint flows (may abstain)")
     args = p.parse_args(argv)
+    if args.taint:
+        from .taintfeat import predict_taint
+        print(json.dumps(predict_taint(
+            Path(args.taint).read_text(errors="replace")), indent=2))
+        return 0
+    if args.train_taint:
+        from .taintfeat import train_taint
+        try:
+            result = train_taint()
+        except FileNotFoundError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.struct:
         from .structfeat import predict_ensemble
         print(json.dumps(predict_ensemble(
