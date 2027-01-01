@@ -107,7 +107,7 @@ Pure Python 3.10+ standard library. No dependencies.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 37 tests
+python3 -m unittest discover -s tests -v   # 46 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule
@@ -128,3 +128,30 @@ MIT © 2026 Om K. Patil
 
 ## v0.3 — Cyphex-inspired (see CYPHEX_COMPARISON.md)
 Verify gate `--verify-after`, attack chains `--chains`, `--doctor`, patch memory, benchmark, regression-test generation. 132 rules, 40 tests, still offline zero-dep.
+
+## v0.4 — Cyphex-inspired features (original implementation)
+
+License check first: Cyphex_CLI's README claims MIT, but no LICENSE file
+exists in that repo (linked path 404s), so copying its code was **not**
+authorised — public code is still copyrighted. Everything below was
+written from scratch from the publicly described ideas, offline and
+zero-dependency, in `src/patchguard/cyphex.py`:
+
+```bash
+patchguard --scan /path/to/project --agents --council   # whole-folder SAST
+patchguard --diff change.diff --format json --agents --council
+patchguard --autofix app.py          # template fixes as DRY-RUN diff (never writes)
+patchguard --genome-benchmark        # behavioural genome P/R/F1
+patchguard --coevolve                # red/blue co-evolution (offline)
+patchguard --rasp js                 # original RASP shield snippet
+patchguard --sandbox-plan /path/to/project   # framework + proposed Dockerfile
+```
+
+10 static DeepAgent specialists (SQLi/XSS/CMDi/Auth/IDOR/SSRF/SSTI/Path/
+XXE/BusinessLogic) with hypothesis planning + deterministic oracle,
+behavioural genome (15-dim payload features, learn-normal/block-anomaly),
+reviewer council with fact-checker, reasoning trees, posture score,
+Semgrep/Nuclei result ingestion, offline network-inventory analysis and
+watch snapshots. Deliberately still NOT done: attacking live systems,
+sending payloads, auto-rewriting source, or running containers — those
+stay human-approved, sandbox-only steps. 46 tests.

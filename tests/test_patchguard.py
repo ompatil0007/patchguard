@@ -232,3 +232,68 @@ class TestAdvanced(unittest.TestCase):
         ctx = enclosing_context("import os\ndef f():\n    eval(x)\n    return 1\n", 3)
         self.assertIn("def f", ctx); self.assertIn("import os", ctx)
         self.assertIn("SEC002", regression_test(r.findings[0]))
+
+class CyphexInspiredTests(unittest.TestCase):
+    """v0.4: Cyphex-inspired features, original implementation (no code copied;
+    upstream LICENSE file missing/404, so copying was not authorised)."""
+    DIFF = ("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1,3 @@\n"
+            "+eval(x)\n+cur.execute(f'SELECT * FROM t WHERE id={i}')\n"
+            "+requests.get(user_url)\n")
+    def test_deep_agents_and_oracle(self):
+        from patchguard.cyphex import deep_agents_report, oracle_decide, mutate_payload
+        r = review_diff(self.DIFF)
+        rep = deep_agents_report(r)
+        self.assertEqual(len(rep["agents"]), 10)
+        by = {a["agent"]: a["findings"] for a in rep["agents"]}
+        self.assertGreaterEqual(by["cmdi"], 1); self.assertGreaterEqual(by["sqli"], 1)
+        self.assertTrue(rep["hypotheses"])
+        self.assertEqual(oracle_decide(r.findings[0])["decision"], "confirmed")
+        self.assertTrue(mutate_payload("a b'c"))
+    def test_genome_benchmark_coevolve(self):
+        from patchguard.cyphex import Genome, benchmark_genome, coevolve
+        g = Genome().train(["GET /home", "GET /orders/1", "search=shoes"])
+        self.assertGreater(g.score("' OR 1=1 -- UNION SELECT password"), g.score("GET /home"))
+        b = benchmark_genome(); self.assertGreaterEqual(b["recall"], 0.5)
+        self.assertIn("final_block_rate", coevolve(3))
+    def test_council_factcheck_reasoning(self):
+        from patchguard.cyphex import council_review, reasoning_tree
+        from patchguard.models import Finding, Severity
+        r = review_diff(self.DIFF)
+        r.findings.append(Finding("X1","Ghost",Severity.CRITICAL,"security","nope.py",1,"m","s"))
+        c = council_review(r)
+        self.assertEqual(c["fact_check"]["dropped_invented"], 1)
+        self.assertEqual(c["verdict"], "request_changes")
+        self.assertEqual(len(reasoning_tree(r.findings[0])["children"]), 4)
+    def test_autofix_dry_run(self):
+        from patchguard.cyphex import autofix_text
+        out = autofix_text("a.py", "eval(x)\nh=hashlib.md5(d)\nrequests.get(u, verify=False)\n")
+        self.assertIn("ast.literal_eval", out["dry_run_diff"])
+        self.assertIn("sha256", out["dry_run_diff"]); self.assertTrue(out["applied"])
+    def test_scan_posture_ingest_rasp_sandbox_network_watch(self):
+        import tempfile, os
+        from patchguard.cyphex import (ingest_nuclei, ingest_semgrep,
+            network_inventory_analysis, posture_score, rasp_snippet,
+            sandbox_plan, scan_path, watch_diff, watch_snapshot)
+        with tempfile.TemporaryDirectory() as td:
+            Path(td, "app.py").write_text("eval(user_input)\n")
+            Path(td, "package.json").write_text("{}")
+            r = scan_path(td)
+            self.assertIn("SEC002", {f.rule_id for f in r.findings})
+            self.assertLess(posture_score(r)["posture"], 100)
+            self.assertEqual(sandbox_plan(td)["framework"], "node")
+            snap = watch_snapshot(td)
+            Path(td, "app.py").write_text("x=1\n")
+            self.assertIn("app.py", watch_diff(snap, watch_snapshot(td))["changed"])
+        sg = ingest_semgrep({"results":[{"check_id":"r1","path":"a.py","start":{"line":2},
+            "extra":{"severity":"ERROR","message":"bad"}}]})
+        self.assertEqual(sg[0].source, "semgrep")
+        nu = ingest_nuclei([{"template-id":"t","matched-at":"https://x",
+            "info":{"name":"n","severity":"high"}}])
+        self.assertEqual(nu[0].severity.value, "high")
+        self.assertIn("403", rasp_snippet("js")); self.assertIn("patchguard_shield", rasp_snippet("py"))
+        net = network_inventory_analysis([{"host":"169.254.169.254","open_ports":[22,443]}])
+        self.assertEqual(len(net["findings"]), 2)
+    def test_cli_modes(self):
+        from patchguard.cli import main
+        self.assertEqual(main(["--genome-benchmark"]), 0)
+        self.assertEqual(main(["--rasp", "js"]), 0)

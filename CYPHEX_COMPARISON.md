@@ -39,7 +39,17 @@ correlation (`--chains`), enclosing-function vectorless context,
 regression-test generation, benchmark precision/recall/F1, `--doctor`.
 Also fixed: `ast.literal_eval` no longer false-positives as `eval`.
 
-## Not borrowed (deliberate)
+## v0.4 update (2027-01-01, Om's order)
+License rechecked: README claims MIT but LICENSE file is absent (404),
+so no code was copied — alphabet/code is copyrighted like any writing.
+Implemented as original PatchGuard code (`cyphex.py`, 46 tests): whole-
+folder SAST `--scan`, 10 static DeepAgents + oracle + hypotheses,
+behavioural genome + benchmark + co-evolution, council + fact-checker,
+reasoning trees, posture score, template auto-fix dry-run diffs,
+Semgrep/Nuclei ingestion, RASP snippet generator, sandbox plan,
+offline network-inventory analysis, watch snapshots.
+
+## Still not borrowed (deliberate)
 DAST attack swarm, sandbox deploy, RASP daemon, auto-patching source,
 local-LLM council — PatchGuard stays read-only, deterministic, zero-dep.
 Those belong in a separate opt-in product, never silently in a reviewer.

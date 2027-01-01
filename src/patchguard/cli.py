@@ -32,7 +32,36 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--verify-after", metavar="DIFF", help="verify-gate: diff after fix vs --diff before")
     p.add_argument("--download-pack", metavar="PATH",
                    help="with --check-updates: download pack to PATH after SHA-256 verify (never executed)")
+    # Cyphex-inspired offline modes (original implementation, see cyphex.py)
+    p.add_argument("--scan", metavar="PATH", help="whole-folder SAST scan (read-only, offline)")
+    p.add_argument("--agents", action="store_true", help="10 static DeepAgent specialists + hypotheses (json, with --diff/--scan)")
+    p.add_argument("--council", action="store_true", help="deterministic reviewer council + fact-check (json, with --diff/--scan)")
+    p.add_argument("--genome-benchmark", action="store_true", help="behavioural-genome precision/recall/F1 (offline)")
+    p.add_argument("--coevolve", action="store_true", help="red/blue co-evolution of the genome (offline)")
+    p.add_argument("--autofix", metavar="FILE", help="template auto-fix DRY-RUN diff for FILE (never writes)")
+    p.add_argument("--rasp", choices=["js", "py"], help="print original RASP shield snippet")
+    p.add_argument("--sandbox-plan", metavar="PATH", help="framework detect + proposed Dockerfile (executes nothing)")
     args = p.parse_args(argv)
+    if args.genome_benchmark or args.coevolve or args.rasp or args.sandbox_plan or args.autofix:
+        from . import cyphex as cx
+        if args.genome_benchmark: print(json.dumps(cx.benchmark_genome(), indent=2))
+        if args.coevolve: print(json.dumps(cx.coevolve(), indent=2))
+        if args.rasp: sys.stdout.write(cx.rasp_snippet(args.rasp))
+        if args.sandbox_plan: print(json.dumps(cx.sandbox_plan(args.sandbox_plan), indent=2))
+        if args.autofix:
+            print(json.dumps(cx.autofix_text(args.autofix, Path(args.autofix).read_text(errors="replace")), indent=2))
+        return 0
+    if args.scan:
+        from .cyphex import council_review, deep_agents_report, posture_score, scan_path
+        result = scan_path(args.scan, Config.load(args.config))
+        d = result.to_dict(); d["posture"] = posture_score(result)
+        if args.agents: d["deep_agents"] = deep_agents_report(result)
+        if args.council: d["council"] = council_review(result)
+        output = json.dumps(d, indent=2) + "\n"
+        if args.out: Path(args.out).write_text(output, encoding="utf-8")
+        else: sys.stdout.write(output)
+        threshold = Severity(args.fail_on).rank
+        return 1 if any(f.severity.rank >= threshold for f in result.findings) else 0
     if args.check_updates:
         from .updates import check_updates, download_pack
         print(json.dumps(check_updates(args.check_updates), indent=2))
@@ -53,9 +82,16 @@ def main(argv: list[str] | None = None) -> int:
 
     result = review_diff(text, Config.load(args.config))
     rendered = {"markdown": to_markdown, "json": to_json, "sarif": to_sarif}.get(args.format)
-    if args.chains and args.format == "json":
-        from .advanced import attack_chains
-        d = result.to_dict(); d["attack_chains"] = attack_chains(result.findings)
+    if (args.chains or args.agents or args.council) and args.format == "json":
+        d = result.to_dict()
+        if args.chains:
+            from .advanced import attack_chains
+            d["attack_chains"] = attack_chains(result.findings)
+        if args.agents or args.council:
+            from .cyphex import council_review, deep_agents_report, posture_score
+            d["posture"] = posture_score(result)
+            if args.agents: d["deep_agents"] = deep_agents_report(result)
+            if args.council: d["council"] = council_review(result)
         output = json.dumps(d, indent=2) + "\n"
     else:
         output = rendered(result) if rendered else json.dumps(pr_review_payload(result), indent=2) + "\n"
