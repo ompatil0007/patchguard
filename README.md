@@ -107,7 +107,7 @@ Pure Python 3.10+ standard library. No dependencies.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 31 tests
+python3 -m unittest discover -s tests -v   # 37 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule

@@ -25,6 +25,10 @@ RULES: list[Rule] = [
  _r("SEC002","Dynamic code execution",Severity.CRITICAL,"security",
     r"\b(eval|exec)\s*\(", "eval/exec executes arbitrary code.",
     "Replace with a safe parser or explicit dispatch table.", PY),
+ _r("SEC002B","Dynamic code execution (JS)",Severity.CRITICAL,"security",
+    r"(?<![\w$.])eval\s*\(|new\s+Function\s*\(",
+    "eval/Function executes arbitrary code (regex .exec() is not flagged).",
+    "Replace with a safe parser or explicit dispatch table.", JS),
  _r("SEC003","Shell injection risk",Severity.HIGH,"security",
     r"shell\s*=\s*True|os\.system\s*\(|child_process.*exec\s*\(",
     "Command runs through a shell; unsanitised input can inject commands.",
@@ -34,7 +38,10 @@ RULES: list[Rule] = [
     "Deserializing untrusted data can execute code.",
     "Use JSON, or yaml.safe_load, and never unpickle untrusted bytes.", PY),
  _r("SEC005","SQL built by string formatting",Severity.HIGH,"security",
-    r"""(?i)(execute|executemany|query)\s*\(\s*(f['"]|['"].*['"]\s*[%+]|.*\.format\s*\()""",
+    r"""(?i)(execute|executemany|query)\s*\(\s*(f['"]|['"].*['"]\s*[%+]|.*\.format\s*\()"""
+    r"""|\b\w*(sql|query|stmt)\w*\s*=\s*(f['"]|['"][^'"]*['"]\s*[%+]|['"][^'"]*['"]\s*\.format\s*\()"""
+    r"""|=\s*f['"]\s*(select|insert|update|delete|replace)\b"""
+    r"""|=\s*['"]\s*(select|insert|update|delete|replace)\b[^'"]*['"]\s*([%+]|\.format\s*\()""",
     "SQL appears to be built by string interpolation — injection risk.",
     "Use parameterised queries with placeholders."),
  _r("SEC006","Weak hash for security",Severity.MEDIUM,"security",
@@ -54,7 +61,7 @@ RULES: list[Rule] = [
     "Non-cryptographic RNG; unsafe for tokens/IDs/secrets.",
     "Use secrets (Python) / crypto.randomUUID or getRandomValues (JS) for security values.", (), 0.65),
  _r("BUG001","Bare except swallows errors",Severity.MEDIUM,"correctness",
-    r"^\s*except\s*:\s*$|except\s+Exception\s*:\s*pass",
+    r"^\s*except\s*:|^\s*except\s+(Exception|BaseException)\s*:\s*pass\b",
     "Bare/broad except hides real failures including KeyboardInterrupt.",
     "Catch the specific exception and log or re-raise.", PY),
  _r("BUG002","Mutable default argument",Severity.MEDIUM,"correctness",
@@ -105,18 +112,70 @@ def _is_comment(content: str) -> bool:
     s = content.strip()
     return s.startswith(("#", "//", "*", "/*"))
 
+# Rules whose pattern describes executable code, not string content: match
+# them against a "code view" (string literals blanked, trailing comment cut)
+# so prose like "never eval()" in a docstring/string/comment cannot fire them.
+# Content rules (secrets, URLs, phishing/gov copy, SQL f-strings, ...) still
+# match the original line, because their evidence lives inside strings.
+CODE_VIEW_RULES = {"SEC002","SEC002B","SEC003","SEC004","SEC006","SEC007",
+    "SEC008","SEC009","SEC028","SEC030","SEC034","SEC040","SEC045","SEC053","SEC058",
+    "BUG001","BUG002","BUG003","BUG004","QUAL001"}
+# A real secret/PII leak is a leak even inside a comment or docstring.
+ALWAYS_RULES = {"QUAL002","SEC001","SEC010","SEC011","SEC012","SEC013",
+    "GOV007","GOV008","GOV009"}
+_DOC_EXT = (".md",".markdown",".txt",".rst")
+_STRING = re.compile(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`""")
+
+def _code_view(content: str, path: str) -> str:
+    view = _STRING.sub(lambda m: m.group(0)[0] + " " * max(0, len(m.group(0)) - 2) + m.group(0)[-1], content)
+    marker = "#" if path.endswith(PY) else "//"
+    idx = view.find(marker)
+    return view[:idx] if idx >= 0 else view
+
+def _prose_lines(path: str, lines) -> set[int]:
+    """Indexes of added lines that are comments/docstrings/block comments.
+
+    Tracks Python triple-quoted strings and /* */ blocks across consecutive
+    added lines (whole-file additions and normal docstring edits alike).
+    """
+    prose: set[int] = set(); triple = None; block = False
+    for i, line in enumerate(lines):
+        s = line.content.strip()
+        if triple:
+            prose.add(i)
+            if triple in s: triple = None
+            continue
+        if block:
+            prose.add(i)
+            if "*/" in s: block = False
+            continue
+        if _is_comment(line.content):
+            prose.add(i)
+            if s.startswith("/*") and "*/" not in s[2:]: block = True
+            continue
+        if path.endswith(PY):
+            m = re.match(r"""^[rbfuRBFU]{0,2}('''|\"\"\")""", s)
+            if m:
+                prose.add(i)
+                if s.count(m.group(1)) < 2: triple = m.group(1)
+    return prose
+
 def run_rules(files: list[FileDiff], config) -> list[Finding]:
     findings: list[Finding] = []
     for f in files:
         if f.is_binary or f.is_deleted or config.ignored(f.path):
             continue
-        for line in f.added_lines:
+        prose = _prose_lines(f.path, f.added_lines)
+        for i, line in enumerate(f.added_lines):
             for rule in RULES:
                 if rule.rule_id in config.disabled_rules: continue
                 if rule.category in getattr(config,'disabled_categories',set()): continue
                 if rule.extensions and not f.path.endswith(rule.extensions): continue
-                if rule.rule_id != "QUAL002" and _is_comment(line.content): continue
-                if rule.pattern.search(line.content):
+                if i in prose and rule.rule_id not in ALWAYS_RULES: continue
+                # Code-pattern rules do not fire on documentation prose.
+                if rule.rule_id in CODE_VIEW_RULES and f.path.endswith(_DOC_EXT): continue
+                target = _code_view(line.content, f.path) if rule.rule_id in CODE_VIEW_RULES else line.content
+                if rule.pattern.search(target):
                     findings.append(Finding(rule.rule_id, rule.title, rule.severity, rule.category,
                         f.path, line.new_lineno, rule.message, rule.suggestion,
                         snippet=redact(line.content.strip())[:200], confidence=rule.confidence, cwe=rule.cwe, reference=rule.reference))
@@ -146,7 +205,7 @@ def _file_level_checks(files, config):
     """Absence checks: commerce/offline pages must surface legally expected info.
     Only fires on added content in web/marketing files; prompts, not legal advice."""
     out=[]; disabled=config.disabled_rules
-    web=[f for f in files if f.path.endswith((".html",".jsx",".tsx",".js",".ts",".md",".py")) and not f.is_deleted]
+    web=[f for f in files if f.path.endswith((".html",".jsx",".tsx",".js",".ts",".md",".py")) and not f.is_deleted and not config.ignored(f.path)]
     for f in web:
         text="\n".join(l.content for l in f.added_lines)
         if not text: continue

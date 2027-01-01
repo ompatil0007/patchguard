@@ -1,0 +1,21 @@
+{
+ "disabled_rules": [
+  "QUAL003"
+ ],
+ "ignore_paths": [
+  "*.lock",
+  "package-lock.json",
+  "*.min.js",
+  "*.snap",
+  "*.diff",
+  "*.patch",
+  "src/patchguard/catalog.py",
+  "src/patchguard/rules.py",
+  "tests/*",
+  "examples/*",
+  "*.md"
+ ],
+ "max_file_additions": 800,
+ "profile": "india-online-offline",
+ "require_tests": true
+}

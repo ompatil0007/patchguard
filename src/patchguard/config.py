@@ -6,7 +6,7 @@ from pathlib import Path
 @dataclass
 class Config:
     disabled_rules: set[str] = field(default_factory=set)
-    ignore_paths: list[str] = field(default_factory=lambda: ["*.lock","package-lock.json","*.min.js","*.snap"])
+    ignore_paths: list[str] = field(default_factory=lambda: ["*.lock","package-lock.json","*.min.js","*.snap","*.diff","*.patch"])
     max_file_additions: int = 800
     require_tests: bool = True
     disabled_categories: set[str] = field(default_factory=set)

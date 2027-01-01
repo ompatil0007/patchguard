@@ -58,7 +58,7 @@ CATALOG = [
  ("SEC074","HSTS disabled/weak","medium","security",r"(?i)strict-transport-security.*max-age\s*=\s*0","HSTS turned off.","Set max-age>=31536000, includeSubDomains after testing.","CWE-319",0.9),
  ("SEC077","Cleartext websocket/FTP/Telnet","medium","security",r"\b(ws://(?!localhost|127\.0\.0\.1)|ftp://|telnet://)","Cleartext protocol leaks credentials/data.","Use wss://, SFTP/HTTPS, SSH.","CWE-319",0.8),
  # --- Crypto & data protection ---
- ("SEC028","Broken cipher/mode","high","security",r"(?i)\b(DES|RC4|Blowfish|AES/ECB|MODE_ECB|createCipher\(['\"]des)","Broken cipher or ECB mode leaks patterns.","Use AES-GCM/ChaCha20-Poly1305 with random nonce.","CWE-327",0.9),
+ ("SEC028","Broken cipher/mode","high","security",r"(?i)\b(DES|3DES|DESede|RC4|Blowfish)\b|AES/ECB|MODE_ECB|createCipher\(['\"]des\b","Broken cipher or ECB mode leaks patterns.","Use AES-GCM/ChaCha20-Poly1305 with random nonce.","CWE-327",0.9),
  ("SEC037","Sensitive data in logs","high","security",r"(?i)(log|logger|print|console\.(log|info|debug))\w*\s*\([^)]*(password|otp|token|secret|aadhaar|pan\b|card|cvv)","Secrets/PII written to logs.","Redact secrets/PII; log ids and outcomes only.","CWE-532",0.8),
  ("SEC038","PII/secret in URL query","high","security",r"[?&](password|otp|token|aadhaar|pan|cvv|secret)={?","Sensitive value in URL leaks via history/logs/referer.","Send in POST body over HTTPS; never in URLs.","CWE-598",0.85),
  ("SEC045","World-writable permissions","high","security",r"(chmod\s+(-R\s+)?777|0o777|os\.chmod\([^,]+,\s*0o777)","World-writable files/dirs allow tampering.","Least privilege: 0o600 secrets, 0o644 public, 0o755 dirs.","CWE-732",0.9),

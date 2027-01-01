@@ -178,3 +178,33 @@ class ExpandedCatalogTests(unittest.TestCase):
             dest=os.path.join(td,"pack.json")
             download_pack("https://example.com/manifest.json", dest, opener=opener)
             self.assertEqual(pathlib.Path(dest).read_bytes(), pack)
+
+class FalsePositiveRegressionTests(unittest.TestCase):
+    """System check 2027-01-01: FPs and misses found on real projects."""
+    def ids(self, d, cfg=None): return {f.rule_id for f in review_diff(d, cfg).findings}
+    def test_sec028_word_boundary(self):
+        self.assertNotIn("SEC028", self.ids(diff_for("a.py", ["def test_blocks_destructive():", "    cols = [d[0] for d in cur.description]"])))
+        self.assertNotIn("SEC028", self.ids(diff_for("README.md", ["Block destructive SQL; description here."])))
+        self.assertIn("SEC028", self.ids(diff_for("a.py", ["cipher = DES.new(key)"])))
+        self.assertIn("SEC028", self.ids(diff_for("a.py", ["mode = AES.MODE_ECB"])))
+    def test_docstring_and_string_and_comment_not_code(self):
+        self.assertNotIn("SEC002", self.ids(diff_for("a.py", ['    """AST-whitelisted arithmetic — never eval()."""'])))
+        self.assertNotIn("SEC002", self.ids(diff_for("a.py", ['"""Module docs.', 'Never call eval(x) here.', '"""', 'x = 1'])))
+        self.assertNotIn("SEC002", self.ids(diff_for("a.py", ['msg = "never eval(x)"', 'x = 1  # eval(y) is bad'])))
+        self.assertIn("SEC002", self.ids(diff_for("a.py", ["eval(user_input)"])))
+    def test_secret_in_comment_still_flagged(self):
+        self.assertIn("SEC001", self.ids(diff_for("a.py", ['# api_key = "sk-live-1234567890"'])))
+    def test_fstring_sql_assignment(self):
+        self.assertIn("SEC005", self.ids(diff_for("a.py", ["sql = f'SELECT * FROM t WHERE id={i}'"])))
+        self.assertIn("SEC005", self.ids(diff_for("a.py", ["q = f\"DELETE FROM t WHERE id={i}\""])))
+        self.assertIn("SEC005", self.ids(diff_for("a.py", ["query = 'SELECT * FROM t WHERE id=%s' % i"])))
+        self.assertNotIn("SEC005", self.ids(diff_for("a.py", ["sql = 'SELECT * FROM t WHERE id=?'"])))
+    def test_bare_except_pass(self):
+        self.assertIn("BUG001", self.ids(diff_for("a.py", ["try:", "    go()", "except: pass"])))
+        self.assertIn("BUG001", self.ids(diff_for("a.py", ["try:", "    go()", "except:", "    pass"])))
+        self.assertNotIn("BUG001", self.ids(diff_for("a.py", ["except ValueError:", "    handle()"])))
+    def test_js_eval_but_not_regex_exec(self):
+        self.assertIn("SEC002B", self.ids(diff_for("a.js", ["eval(userInput)"])))
+        self.assertIn("SEC002B", self.ids(diff_for("a.ts", ["const f = new Function(code)"])))
+        self.assertNotIn("SEC002B", self.ids(diff_for("a.js", ["const m = regex.exec(text)"])))
+        self.assertNotIn("SEC002B", self.ids(diff_for("a.js", ['const s = "never eval(x)"'])))
