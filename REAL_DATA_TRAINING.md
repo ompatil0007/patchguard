@@ -180,3 +180,73 @@ project/style confounds inflate ranking. So Step 1 verdict:
 - Still not "reliable" as a judge. Deterministic rules remain the
   verdict; ML prioritises. Next steps, one by one: Step 2 token
   n-gram features, Step 3 code language model / longer training.
+
+## Step 2 (2027-01-01): ~3M-parameter neural model, anti-confusion training
+
+Goal set by Om: a real 3-million-parameter model that does not get
+confused between vulnerable code and its fixed version, experimenting
+freely with data/features. Datasets were built per channel first:
+paired PrimeVul (vulnerable vs own fix) for contrastive learning; a
+hard-negative unpaired set (all 4,862 vulnerable from full train +
+25,000 same-project benign + 2,720 other-project benign, paired
+valid/test functions excluded) for ranking; OWASP Benchmark Python
+kept external-only. Architecture (`src/patchguard/neural3m.py`):
+hashed token embedding 33,680x64 + positional + residual conv block
++ 73 hand features MLP + direct hashed raw/normalised uni/bigram
+linear channel (786,432 buckets) = **3,000,130 trainable
+parameters** (571,622 linear buckets non-zero after training).
+Weights ship int8-quantised in `models/patchguard_neural3m.json`
+(4.8 MB); inference is numpy-only, training needs PyTorch CPU.
+Retrain: `patchguard --train-neural3m`; score a file:
+`patchguard --neural3m FILE`.
+
+### What the experiments actually showed (paired validation)
+
+| Recipe | Paired AUC | Pair accuracy | Unpaired ranking AUC |
+|---|---:|---:|---:|
+| Hand-feature ensemble (Step 0) | 0.539* | — | — |
+| Big unpaired model (Step 1) | 0.487* | — | 0.837* |
+| Token linear, pairwise loss | 0.559 | 0.764 | — |
+| Neural bag (2.88M), paired only | 0.540 | 0.523 | — |
+| Hybrid, paired only | 0.569 | 0.796 | 0.347 |
+| Pointwise unpaired pretrain -> paired FT | 0.495 | 0.446 | 0.784 |
+| Same-project pairwise pretrain -> FT | 0.486 | 0.298 | 0.827 |
+| **Mixed anti-confusion (shipped)** | **0.533** | **0.694** | **0.697** |
+
+*test split; others validation. The confusion mechanism is now
+measured, not guessed: fixed versions are longer (median 219 vs 198
+tokens; "shorter = vulnerable" alone = 74-77% pair accuracy, AUC
+only ~0.52), while unpaired benign code is mostly short/simple.
+Any single-task training learns length/complexity and anti-correlates
+on the other task. The shipped recipe therefore mixes paired
+contrastive batches with length/project-matched unpaired ranking
+batches, length-equalises every training pair (same token count,
+same distinct n-gram count), removes explicit length features, and
+selects the checkpoint by paired AUC + pair accuracy + unpaired AUC
+together. Masked-token pretraining was attempted and abandoned for
+CPU cost (an epoch did not finish in ~7 minutes); it is not in the
+recipe and no benefit is claimed for it.
+
+### Honest shipped-model results (quantised weights, as saved)
+
+| Split | AUC | Pair accuracy | Length-controlled pair acc. | P / R / F1 |
+|---|---:|---:|---:|---|
+| Paired validation (960) | 0.533 | 0.694 | 0.610 (205 pairs, \|dlen\|<=10) | 0.549 / 0.371 / 0.443 |
+| Paired test (870) | 0.531 | 0.664 | 0.630 (208 pairs, \|dlen\|<=10) | 0.537 / 0.299 / 0.384 |
+| Unpaired valid subsample (6,593) | 0.697 | — | — | 0.227 / 0.401 / 0.290 |
+| OWASP Benchmark Python (1,230, external) | 0.477 | — | — | — |
+
+Plain meaning: this is the first PatchGuard model that is above
+chance on *both* tasks at once -- it no longer systematically calls
+the fixed version more vulnerable than the vulnerable one, and it
+still ranks arbitrary functions by risk (AUC 0.697 on the unpaired
+subsample; not comparable to Step 1's 0.837 on the full test, which
+was bought with paired confusion). It is still **not reliable as a
+judge**: paired AUC 0.531 is barely above chance, precision is low,
+and it does not transfer to Python idiom code (OWASP AUC 0.477 --
+the synthetic idiom model remains the right tool there). The
+deterministic 132-rule engine remains the verdict; neural3m is a
+prioritisation signal. 3M parameters did not buy reliability by
+itself -- the gain came from the training data/loss design, and the
+next honest gains need data-flow features or a pretrained code
+language model, not more parameters.

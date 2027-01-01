@@ -63,7 +63,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--train-big", action="store_true",
                    help="Step 1: train on full PrimeVul unpaired data "
                         "(offline; data/real/primevul_full/)")
+    p.add_argument("--train-neural3m", action="store_true",
+                   help="Step 2: train ~3M-param neural model with "
+                        "anti-confusion paired+matched training "
+                        "(needs PyTorch; offline data)")
+    p.add_argument("--neural3m", metavar="FILE",
+                   help="score FILE with the trained neural3m model "
+                        "(numpy inference; prioritisation signal)")
     args = p.parse_args(argv)
+    if args.neural3m:
+        from .neural3m import predict_neural3m
+        print(json.dumps(predict_neural3m(
+            Path(args.neural3m).read_text(errors="replace")), indent=2))
+        return 0
+    if args.train_neural3m:
+        from .neural3m import train_neural3m
+        try:
+            result = train_neural3m()
+        except (FileNotFoundError, RuntimeError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.train_big:
         from .bigtrain import train_big
         try:
