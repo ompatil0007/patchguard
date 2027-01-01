@@ -1,0 +1,1 @@
+{"disabled_rules":["QUAL003"],"ignore_paths":["*.lock","package-lock.json","*.min.js","*.snap","vendor/*"],"max_file_additions":800,"require_tests":true}

@@ -1,0 +1,107 @@
+# 🤖 PatchGuard — CodeRabbit-style review agent
+
+An **offline, deterministic** code-review agent: feed it a git diff, get a
+walkthrough, inline findings with fixes, a risk score and a verdict —
+**approve / comment / request changes** — like an AI PR reviewer, but with
+zero API keys, zero network calls and zero cost.
+
+> Built as a standalone project. It is **not** merged into Replica (or any
+> other project) — integration happens only after explicit approval.
+
+## Why deterministic first?
+
+AI-written code fails in predictable ways: hardcoded secrets, `eval`,
+shell injection, SQL string-building, XSS sinks, swallowed errors, mutable
+defaults, debug prints, code shipped without tests. PatchGuard catches those
+exactly, every time, in milliseconds — and an optional LLM layer can be
+layered on top for the judgement calls rules can't make.
+
+## Quick start
+
+```bash
+# Review a diff file (Markdown PR-comment style report)
+PYTHONPATH=src python3 -m patchguard --diff examples/sample.diff
+
+# Review uncommitted changes in any repo (read-only git diff)
+PYTHONPATH=src python3 -m patchguard --repo /path/to/repo --rev HEAD
+
+# Machine-readable outputs
+PYTHONPATH=src python3 -m patchguard --diff change.diff --format json
+PYTHONPATH=src python3 -m patchguard --diff change.diff --format sarif   # GitHub code scanning
+PYTHONPATH=src python3 -m patchguard --diff change.diff --format github  # PR review payload (dry-run)
+
+# CI gate: exit 1 if anything high-or-worse is found (default)
+PYTHONPATH=src python3 -m patchguard --repo . --fail-on high
+```
+
+Or install it: `pip install .` then just `patchguard --diff change.diff`.
+
+## What it checks
+
+| Area | Rules |
+|---|---|
+| 🔐 Security | Hardcoded secrets (value redacted in reports), `eval`/`exec`, `shell=True`, unsafe deserialization, SQL string formatting, weak hashes, XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`), TLS verify off, insecure RNG |
+| 🐛 Correctness | Bare `except`, mutable default arguments, `== None`, possibly-unawaited calls |
+| ✨ Quality | Debug output, unresolved TODO/FIXME, very long lines, oversized file changes, **code changed without tests** |
+
+Only **added lines** are reviewed (like a real PR reviewer), comments are
+ignored, lockfiles/minified files are skipped, and every finding carries
+severity, category, exact `file:line`, why it matters and a concrete fix.
+
+## Configuration
+
+```json
+{"disabled_rules": ["QUAL003"], "ignore_paths": ["*.lock", "vendor/*"],
+ "max_file_additions": 800, "require_tests": true}
+```
+
+Pass with `--config config.json`. See `.reviewagent.example.json`.
+
+## Optional LLM layer (off by default)
+
+`patchguard.llm.build_prompt(diff)` builds a strict review prompt;
+`parse_llm_findings(text, valid_paths)` validates a model's JSON reply and
+**drops findings for files not in the diff** (hallucination guard) before
+merging them into the report via `review_diff(..., extra_findings=...)`.
+PatchGuard itself makes no network calls and needs no key — bring your own
+provider only if you choose to.
+
+## GitHub integration (dry-run)
+
+`--format github` emits a ready-to-post *Create a review* payload: verdict
+event, walkthrough body, and inline comments anchored to the exact added
+lines. Posting it is deliberately left to the caller — nothing is sent
+anywhere by this tool.
+
+## Architecture
+
+```
+diff text ─▶ parse_diff ─▶ rules engine ─▶ risk + verdict ─▶ Markdown / JSON / SARIF / GitHub payload
+                              ▲
+                    config (disable rules, ignore paths, limits)
+                    optional validated LLM findings
+```
+
+Pure Python 3.10+ standard library. No dependencies.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v   # 24 tests
+```
+
+Covers diff parsing (new/deleted/binary files, line numbers), every rule
+family, added-lines-only behaviour, secret redaction, config handling,
+all four report formats, the GitHub payload and the LLM validation guard.
+
+## Honest limits
+
+- Regex/AST-light rules: fast and predictable, but they can false-positive
+  (each finding carries a confidence) and they don't understand cross-file
+  data flow — that's what the optional LLM layer is for.
+- It reviews diffs, not whole repositories; pre-existing issues in untouched
+  lines are out of scope by design.
+
+## License
+
+MIT © 2026 Om K. Patil
