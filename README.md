@@ -173,7 +173,7 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2 neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md`.
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
-Tests: `python3 -m unittest discover -s tests` — 103 tests.
+Tests: `python3 -m unittest discover -s tests` — 122 tests.
 
 ## Self-driven sandbox mode (v1.1)
 
@@ -183,3 +183,21 @@ Detailed plan: `SELFDRIVE_PLAN.md`. Given a local clone of any repo, PatchGuard 
 PYTHONPATH=src python3 -m patchguard --selfdrive /path/to/repo --out /tmp/patchguard-out --max-rounds 5
 # result.json + sandbox/ + patch diff in /tmp/patchguard-out; status awaiting_owner_approval
 ```
+
+## Step 2 token features + SelfDrive on real projects (2027-01-02)
+
+Token n-gram model (`src/patchguard/tokenfeat.py`, 786,433 params):
+hashed raw+normalised unigrams/bigrams, pairwise ranking + BCE on
+paired PrimeVul, 5-seed averaged, stdlib inference via
+`patchguard --token FILE`, retrain `patchguard --train-token`.
+Honest quantised test: paired AUC 0.557, pair accuracy 0.724
+(blend with neural3m: 0.557 / 0.740) vs neural3m alone 0.531 / 0.664.
+Trade-off: unpaired ranking AUC 0.357 -- use it for paired
+comparison, not arbitrary ranking. See `REAL_DATA_TRAINING.md`.
+
+SelfDrive was run on all six real AI-engineer projects: originals
+hash-unchanged, approval gate held, and five real false positives
+found and fixed (docstring eval rewrite, demo print removal, sync
+update() async flag, executescript triple-quote prose bug, README
+long-line). Re-run: five projects clean, one sandbox-only md5 fix.
+Report: `SELFDRIVE_SIX_2027-01-02.md`.

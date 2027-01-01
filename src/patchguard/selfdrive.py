@@ -30,7 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .rules import redact
+from .rules import redact, _context_lines, _prose_lines
 
 _IGNORE_DIRS = {".git", "node_modules", "__pycache__"}
 _FIXABLE_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".html",
@@ -286,7 +286,8 @@ def _secret_replacement(ext: str, var: str) -> str:
     return f'os.environ.get("{env}", "")'
 
 
-def _fix_line(rel: str, ext: str, line: str, warned: set) -> tuple[str, list, list, list, set]:
+def _fix_line(rel: str, ext: str, line: str, warned: set,
+              in_demo: bool = False) -> tuple[str, list, list, list, set]:
     """Apply deterministic fixes to one line.
 
     Returns (new_line, [(rule, rule_id, before, after)], insert_before,
@@ -316,7 +317,7 @@ def _fix_line(rel: str, ext: str, line: str, warned: set) -> tuple[str, list, li
 
     # Debug print: whole-statement only, so syntax stays valid (pass / comment).
     # A trailing ';' is a terminator, not a compound statement.
-    if ";" not in stripped.rstrip(";"):
+    if ";" not in stripped.rstrip(";") and not in_demo:
         if ext in _PY and re.match(r"\s*print\s*\(", line):
             new = f"{indent}pass  # patchguard: debug print removed"
             record("debug-print-removal", "QUAL001", cur, new)
@@ -485,8 +486,20 @@ def _fix_file(sandbox: Path, rel: str, round_no: int, warned: set) -> list[dict]
     fixes: list[dict] = []
     imports_needed: set[str] = set()
     prev = ""
+    # Never "fix" prose: a docstring saying "never eval()" is not a
+    # vulnerability, and rewriting it corrupts documentation (found by
+    # running SelfDrive on the real agent-orchestration-hitl project).
+    from types import SimpleNamespace
+    wrapped = [SimpleNamespace(content=l) for l in lines]
+    prose = _prose_lines(rel, wrapped)
+    demo_lines, _async = _context_lines(rel, wrapped)
     for i, line in enumerate(lines, 1):
-        new, applied, before_ins, after_ins, imports = _fix_line(rel, ext, line, warned)
+        if (i - 1) in prose:
+            out.append(line)
+            prev = line
+            continue
+        new, applied, before_ins, after_ins, imports = _fix_line(
+            rel, ext, line, warned, in_demo=(i - 1) in demo_lines)
         # Do not re-warn about pickle if a warning already sits above it.
         if before_ins and "patchguard WARNING: pickle" in prev:
             before_ins = []

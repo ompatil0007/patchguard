@@ -158,7 +158,57 @@ def _prose_lines(path: str, lines) -> set[int]:
             if m:
                 prose.add(i)
                 if s.count(m.group(1)) < 2: triple = m.group(1)
+            else:
+                # Triple-quoted string opened mid-line, e.g.
+                # conn.executescript(""" ... """) -- the following lines
+                # are string content, and the closing line must close
+                # the string, not open a new one (real-project bug:
+                # everything after such a block was treated as prose).
+                for marker in ('"""', "'''"):
+                    if s.count(marker) % 2 == 1:
+                        triple = marker
+                        break
     return prose
+
+def _context_lines(path: str, lines) -> tuple[set[int], set[int]]:
+    """(demo_lines, async_lines) indexes from function context.
+
+    print() inside demo()/main()/__main__ is the program's intended
+    output, not debug leftovers; a discarded .update()/.save() call is
+    only an un-awaited-async suspect inside an async function (sync
+    dict/file APIs share those names -- real-project false positive).
+    """
+    demo: set[int] = set(); asyncs: set[int] = set()
+    stack: list = []  # [(name, indent, is_async)] -- nested defs included
+    main_guard = None  # indent of `if __name__ == "__main__":`
+    for i, line in enumerate(lines):
+        content = line.content
+        if not content.strip():
+            if any(f[0] in ("demo", "main") for f in stack): demo.add(i)
+            if stack and stack[-1][2]: asyncs.add(i)
+            continue
+        indent = len(content) - len(content.lstrip())
+        if not content.lstrip().startswith("@"):
+            while stack and indent <= stack[-1][1]:
+                stack.pop()
+        if main_guard is not None and indent <= main_guard:
+            main_guard = None
+        s = content.strip()
+        m = re.match(r"(async\s+)?def\s+(\w+)\s*\(", s)
+        if m:
+            stack.append((m.group(2), indent, bool(m.group(1))))
+        elif re.match(r"""if\s+__name__\s*==\s*['"]__main__['"]""", s):
+            main_guard = indent
+        elif path.endswith((".js", ".jsx", ".ts", ".tsx")):
+            m = re.match(r"(async\s+)?function\s+(\w+)\s*\(", s)
+            if m:
+                stack.append((m.group(2), indent, bool(m.group(1))))
+        if any(f[0] in ("demo", "main") for f in stack) \
+                or main_guard is not None:
+            demo.add(i)
+        if stack and stack[-1][2]:
+            asyncs.add(i)
+    return demo, asyncs
 
 def run_rules(files: list[FileDiff], config) -> list[Finding]:
     findings: list[Finding] = []
@@ -166,14 +216,24 @@ def run_rules(files: list[FileDiff], config) -> list[Finding]:
         if f.is_binary or f.is_deleted or config.ignored(f.path):
             continue
         prose = _prose_lines(f.path, f.added_lines)
+        demo_lines, async_lines = _context_lines(f.path, f.added_lines)
+        js_async_file = (f.path.endswith((".js", ".jsx", ".ts", ".tsx"))
+                         and any(re.search(r"\b(async|await|Promise)\b", l.content)
+                                 for l in f.added_lines))
         for i, line in enumerate(f.added_lines):
             for rule in RULES:
                 if rule.rule_id in config.disabled_rules: continue
                 if rule.category in getattr(config,'disabled_categories',set()): continue
                 if rule.extensions and not f.path.endswith(rule.extensions): continue
                 if i in prose and rule.rule_id not in ALWAYS_RULES: continue
+                # print() in demo()/main()/__main__ is intended output.
+                if rule.rule_id == "QUAL001" and i in demo_lines: continue
+                # Discarded-call heuristic only inside async context.
+                if rule.rule_id == "BUG004" and i not in async_lines \
+                        and not js_async_file: continue
                 # Code-pattern rules do not fire on documentation prose.
                 if rule.rule_id in CODE_VIEW_RULES and f.path.endswith(_DOC_EXT): continue
+                if rule.rule_id == "QUAL003" and f.path.endswith(_DOC_EXT): continue
                 target = _code_view(line.content, f.path) if rule.rule_id in CODE_VIEW_RULES else line.content
                 if rule.pattern.search(target):
                     findings.append(Finding(rule.rule_id, rule.title, rule.severity, rule.category,

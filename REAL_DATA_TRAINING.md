@@ -250,3 +250,38 @@ prioritisation signal. 3M parameters did not buy reliability by
 itself -- the gain came from the training data/loss design, and the
 next honest gains need data-flow features or a pretrained code
 language model, not more parameters.
+
+## Step 2 token features (2027-01-02): paired discrimination improved
+
+Direct hashed token channel as its own model (`src/patchguard/tokenfeat.py`):
+raw + normalised token unigrams/bigrams, 786,432 buckets, log-count,
+L2-normalised; pairwise ranking loss (vulnerable above its own fix,
+weight 3) + pointwise BCE; paired PrimeVul train only; 5-seed weight
+averaging; 8 epochs, lr 0.03, sparse L2 1e-5. Hyperparameters,
+threshold and blend weight selected on paired validation only
+(grid: epochs 5-60, lr 0.01-0.05, pair weight 0-10; binary counts and
+trigrams were worse/slower). Retrain: `patchguard --train-token`
+(PyTorch CPU); score: `patchguard --token FILE` (stdlib inference).
+Weights int8-quantised sparse in `models/patchguard_token.json`
+(2.4 MB, 786,433 parameters).
+
+Honest shipped (quantised) results:
+
+| Model | Paired valid AUC / pair acc | Paired test AUC / pair acc | Test pair acc, length-controlled |
+|---|---:|---:|---:|
+| neural3m (3.0M) | 0.533 / 0.694 | 0.531 / 0.664 | 0.624 (255 pairs) |
+| **token (786k)** | **0.568 / 0.758** | **0.557 / 0.724** | **0.659 (255 pairs)** |
+| blend 0.95 token + 0.05 neural3m | 0.569 / 0.775 | 0.557 / 0.740 | 0.667 (255 pairs) |
+
+Paired discrimination genuinely improved: test AUC 0.531 -> 0.557,
+pair accuracy 0.664 -> 0.724 (blend 0.740), and the gain survives
+length control, so it is not only the "fixed is longer" shortcut.
+
+The trade-off is equally real: token-only unpaired ranking AUC is
+0.357 on the full-valid subsample -- paired-only training
+anti-correlates on arbitrary benign code, the mirror image of
+Step 1. Use the token model (or blend) to compare a function against
+its patch / prioritise within similar code, NOT to rank arbitrary
+functions; neural3m (0.697) and the Step 1 big model (0.837) remain
+the ranking signals. Still not a judge: precision ~0.54 at the
+validation threshold. Deterministic rules remain the verdict.

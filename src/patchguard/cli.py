@@ -70,7 +70,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--neural3m", metavar="FILE",
                    help="score FILE with the trained neural3m model "
                         "(numpy inference; prioritisation signal)")
+    p.add_argument("--train-token", action="store_true",
+                   help="Step 2 token features: train hashed token "
+                        "unigram/bigram pairwise model on paired "
+                        "PrimeVul (needs PyTorch; offline data)")
+    p.add_argument("--token", metavar="FILE",
+                   help="score FILE with the trained token model "
+                        "(stdlib inference; prioritisation signal)")
     args = p.parse_args(argv)
+    if args.token:
+        from .tokenfeat import predict_token
+        print(json.dumps(predict_token(
+            Path(args.token).read_text(errors="replace")), indent=2))
+        return 0
+    if args.train_token:
+        from .tokenfeat import train_token
+        try:
+            result = train_token()
+        except (FileNotFoundError, RuntimeError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.neural3m:
         from .neural3m import predict_neural3m
         print(json.dumps(predict_neural3m(

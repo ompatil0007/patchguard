@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .config import Config
 from .models import DiffLine, FileDiff, Finding, ReviewResult, Severity
-from .rules import redact, run_rules
+from .rules import redact, run_rules, _prose_lines
 
 # ---------------------------------------------------------------- DeepAgents
 # Ten static specialists (one per vuln class), Observe->Think->Act over
@@ -226,10 +226,21 @@ _FIXES = [
 
 def autofix_text(path: str, text: str) -> dict:
     """Template auto-fix as a DRY-RUN unified diff. Never writes the file."""
-    fixed, applied = text, []
-    for pat, repl, rid in _FIXES:
-        fixed, n = pat.subn(repl, fixed)
-        if n: applied.append({"rule_id": rid, "replacements": n})
+    # Line-wise, skipping prose/docstrings: "never eval()" in a
+    # docstring must not be rewritten (real-project false positive).
+    from types import SimpleNamespace
+    lines = text.splitlines()
+    prose = _prose_lines(path, [SimpleNamespace(content=l) for l in lines])
+    counts: dict[str, int] = {}
+    out_lines = []
+    for i, line in enumerate(lines):
+        if i not in prose:
+            for pat, repl, rid in _FIXES:
+                line, n = pat.subn(repl, line)
+                if n: counts[rid] = counts.get(rid, 0) + n
+        out_lines.append(line)
+    fixed = "\n".join(out_lines) + ("\n" if text.endswith("\n") else "")
+    applied = [{"rule_id": rid, "replacements": n} for rid, n in counts.items()]
     diff = "".join(difflib.unified_diff(text.splitlines(keepends=True),
                                         fixed.splitlines(keepends=True),
                                         fromfile=f"a/{path}", tofile=f"b/{path}"))
