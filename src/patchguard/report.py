@@ -18,7 +18,7 @@ def to_markdown(r: ReviewResult) -> str:
     for f in r.findings:
         loc = f"`{f.path}:{f.line}`" if f.line else f"`{f.path}`"
         out += [f"{_ICON[f.severity]} **[{f.severity.value}] {f.title}** ({f.rule_id}) — {loc}",
-                f"> {f.message}", f"> **Fix:** {f.suggestion}"]
+                f"> {f.message}", f"> **Fix:** {f.suggestion}"] + ([f"> **Ref:** {f.cwe or f.reference}"] if (f.cwe or f.reference) else [])
         if f.snippet: out.append(f"> ```\n> {f.snippet}\n> ```")
         out.append("")
     out.append("_Deterministic offline review; an LLM pass can be layered on top (see README)._")
@@ -31,7 +31,7 @@ def to_sarif(r: ReviewResult) -> str:
     level = {Severity.CRITICAL:"error",Severity.HIGH:"error",Severity.MEDIUM:"warning",
              Severity.LOW:"note",Severity.INFO:"note"}
     doc = {"version":"2.1.0","$schema":"https://json.schemastore.org/sarif-2.1.0.json",
-      "runs":[{"tool":{"driver":{"name":"PatchGuard","version":"0.1.0",
+      "runs":[{"tool":{"driver":{"name":"PatchGuard","version":"0.2.0",
         "rules":sorted({f.rule_id for f in r.findings}) and
           [{"id":rid} for rid in sorted({f.rule_id for f in r.findings})] or []}},
         "results":[{"ruleId":f.rule_id,"level":level[f.severity],

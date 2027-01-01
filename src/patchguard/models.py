@@ -46,6 +46,8 @@ class Finding:
     snippet: str = ""
     confidence: float = 0.9
     source: str = "rule"
+    cwe: str = ""
+    reference: str = ""
     def to_dict(self) -> dict:
         d = asdict(self); d["severity"] = self.severity.value; return d
 

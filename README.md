@@ -40,7 +40,9 @@ Or install it: `pip install .` then just `patchguard --diff change.diff`.
 
 | Area | Rules |
 |---|---|
-| 🔐 Security | Hardcoded secrets (value redacted in reports), `eval`/`exec`, `shell=True`, unsafe deserialization, SQL string formatting, weak hashes, XSS sinks (`innerHTML`, `dangerouslySetInnerHTML`), TLS verify off, insecure RNG |
+| 🔐 Security (100+ rules) | Secrets/keys/tokens (redacted), injection (SQL/NoSQL/LDAP/SSTI/XXE/SSRF/path/zip-slip), XSS, auth/session/JWT/cookie/CSRF, CORS/CSP/HSTS/clickjacking, crypto, uploads, IDOR/mass-assignment, supply chain (`curl\|sh`, unpinned deps), debug/stack-trace exposure, C buffer/format-string |
+| 🎣 Phishing/fraud | Punycode/typosquat/shortener/IP-host/@-confusion URLs, urgency credential copy, OTP/PIN/CVV asks, external password forms, hidden frames, clipboard-swap, APK downloads, fake virus alerts, weak DMARC |
+| 🇮🇳 Gov norms — online + offline business | DPDP consent/retention/sale, Aadhaar/PAN/card handling, RBI card-storage ban, consumer e-commerce (grievance officer, refunds, total price incl. GST, MRP/discount, dark patterns, fake reviews/scarcity), SEBI/RBI guaranteed-return & loan norms, FSSAI, GST/no-bill, Shop Act/trade licence, Legal Metrology, RERA, TRAI/WhatsApp spam, accessibility (WCAG). Absence checks: commerce page without grievance/refund/privacy; offline store page without address/licence; food ordering without FSSAI |
 | 🐛 Correctness | Bare `except`, mutable default arguments, `== None`, possibly-unawaited calls |
 | ✨ Quality | Debug output, unresolved TODO/FIXME, very long lines, oversized file changes, **code changed without tests** |
 
@@ -56,6 +58,24 @@ severity, category, exact `file:line`, why it matters and a concrete fix.
 ```
 
 Pass with `--config config.json`. See `.reviewagent.example.json`.
+
+## Offline core, online updates (explicit only)
+
+Reviewing is 100% offline: no network, no keys, deterministic. Threats and
+government norms change, so when you *are* online you can explicitly check
+for a newer signed rule pack — nothing runs automatically:
+
+```bash
+patchguard --check-updates https://example.com/patchguard/manifest.json
+patchguard --check-updates https://example.com/patchguard/manifest.json --download-pack rules-pack.json
+```
+
+HTTPS only; the pack's SHA-256 must match the manifest or it is rejected;
+downloaded content is never executed — applying it is a human step.
+
+> Compliance rules are engineering prompts, **not legal advice**. They flag
+> missing/risky copy or code for verification against current law by a
+> CA/lawyer. See `SECURITY_COVERAGE.md`.
 
 ## Optional LLM layer (off by default)
 
@@ -87,7 +107,7 @@ Pure Python 3.10+ standard library. No dependencies.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 24 tests
+python3 -m unittest discover -s tests -v   # 31 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule

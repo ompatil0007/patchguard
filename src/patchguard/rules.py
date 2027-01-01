@@ -1,6 +1,7 @@
 from __future__ import annotations
 import re
 from dataclasses import dataclass
+from .catalog import CATALOG
 from .models import FileDiff, Finding, Severity
 
 @dataclass(frozen=True)
@@ -9,6 +10,8 @@ class Rule:
     pattern: re.Pattern; message: str; suggestion: str
     extensions: tuple[str, ...] = ()  # empty = all
     confidence: float = 0.9
+    cwe: str = ''
+    reference: str = ''
 
 def _r(rid, title, sev, cat, pat, msg, sug, ext=(), conf=0.9):
     return Rule(rid, title, sev, cat, re.compile(pat), msg, sug, ext, conf)
@@ -79,13 +82,24 @@ RULES: list[Rule] = [
     "Wrap it or extract a named value.", (), 0.9),
 ]
 
+_SEV={s.value:s for s in Severity}
+RULES += [Rule(rid,title,_SEV[sev],cat,re.compile(pat),msg,fix,(),conf,cwe if cwe.startswith('CWE') else '', '' if cwe.startswith('CWE') else cwe)
+          for rid,title,sev,cat,pat,msg,fix,cwe,conf in CATALOG]
+
 TEST_HINTS = ("test_", "_test.", ".test.", ".spec.", "/tests/", "tests/")
 CODE_EXT = (".py",".js",".jsx",".ts",".tsx",".java",".go",".rb",".php",".c",".cpp",".cs",".rs")
 
 _SECRET_VALUE = re.compile(r"""(?i)((?:api[_-]?key|secret|password|passwd|token)\s*=\s*)['"][^'"]*['"]""")
+_PAN=re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")
+_AADHAAR=re.compile(r"\b[2-9]\d{3}[ -]?\d{4}[ -]?(\d{4})\b")
+_CARD=re.compile(r"\b(?:\d[ -]?){13,19}\b")
+_TOKEN=re.compile(r"(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|sk_live_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})")
 def redact(content: str) -> str:
-    """Never echo a credential value back into a PR comment/report."""
-    return _SECRET_VALUE.sub(r'\1"<redacted>"', content)
+    """Never echo credential/PII values back into a PR comment/report."""
+    out=_SECRET_VALUE.sub(r'\1"<redacted>"', content)
+    out=_TOKEN.sub("<redacted>",out); out=_PAN.sub("<redacted-pan>",out)
+    out=_AADHAAR.sub(r"XXXX-XXXX-\1",out)
+    return _CARD.sub("<redacted-card>",out)
 
 def _is_comment(content: str) -> bool:
     s = content.strip()
@@ -99,12 +113,13 @@ def run_rules(files: list[FileDiff], config) -> list[Finding]:
         for line in f.added_lines:
             for rule in RULES:
                 if rule.rule_id in config.disabled_rules: continue
+                if rule.category in getattr(config,'disabled_categories',set()): continue
                 if rule.extensions and not f.path.endswith(rule.extensions): continue
                 if rule.rule_id != "QUAL002" and _is_comment(line.content): continue
                 if rule.pattern.search(line.content):
                     findings.append(Finding(rule.rule_id, rule.title, rule.severity, rule.category,
                         f.path, line.new_lineno, rule.message, rule.suggestion,
-                        snippet=redact(line.content.strip())[:200], confidence=rule.confidence))
+                        snippet=redact(line.content.strip())[:200], confidence=rule.confidence, cwe=rule.cwe, reference=rule.reference))
         if f.additions > config.max_file_additions:
             findings.append(Finding("QUAL004","Very large file change",Severity.MEDIUM,"quality",
                 f.path, None,
@@ -119,5 +134,34 @@ def run_rules(files: list[FileDiff], config) -> list[Finding]:
                 code[0].path, None,
                 f"{len(code)} code file(s) changed but no test file was touched.",
                 "Add or update tests covering the new behaviour.", confidence=0.85))
+    findings += _file_level_checks(files, config)
     findings.sort(key=lambda x: (-x.severity.rank, x.path, x.line or 0))
     return findings
+
+
+_COMMERCE=re.compile(r"(?i)(checkout|add to cart|buy now|place order|pay now|upi|razorpay|stripe|payment gateway)")
+_OFFLINE=re.compile(r"(?i)(visit us|our store|our shop|opening hours|walk.?in|in-store|pickup from store)")
+_FOOD=re.compile(r"(?i)(restaurant|cloud kitchen|food delivery|bakery|cafe|menu)")
+def _file_level_checks(files, config):
+    """Absence checks: commerce/offline pages must surface legally expected info.
+    Only fires on added content in web/marketing files; prompts, not legal advice."""
+    out=[]; disabled=config.disabled_rules
+    web=[f for f in files if f.path.endswith((".html",".jsx",".tsx",".js",".ts",".md",".py")) and not f.is_deleted]
+    for f in web:
+        text="\n".join(l.content for l in f.added_lines)
+        if not text: continue
+        low=text.lower()
+        def add(rid,title,sev,msg,fix,ref):
+            if rid not in disabled and "compliance" not in getattr(config,"disabled_categories",set()):
+                out.append(Finding(rid,title,sev,"compliance",f.path,None,msg,fix,confidence=0.6,reference=ref))
+        if _COMMERCE.search(text):
+            if "grievance" not in low: add("GOV031","No grievance officer/contact on commerce page",Severity.MEDIUM,"Selling online without grievance officer name/contact visible in added content.","Publish grievance officer name, email, phone; ack in 48h, resolve in 30 days (E-Commerce Rules).","Consumer E-Commerce Rules 2020")
+            if "refund" not in low and "return" not in low: add("GOV032","No refund/return terms on commerce page",Severity.MEDIUM,"Checkout/payment added with no refund/return terms visible.","Publish refund, return, cancellation terms + timelines before payment.","Consumer E-Commerce Rules 2020")
+            if "privacy" not in low: add("GOV051","No privacy notice linked on commerce page",Severity.MEDIUM,"Personal/payment data collected with no privacy notice visible.","Publish DPDP privacy notice: purpose, retention, rights, grievance.","DPDP Act 2023")
+            if "terms" not in low: add("GOV033","No terms visible on commerce page",Severity.LOW,"Commerce flow without terms of sale visible.","Publish terms: price incl. taxes, delivery, liability, jurisdiction (fair).","Consumer Protection Act 2019")
+        if _OFFLINE.search(text):
+            if not re.search(r"(?i)(address|road|street|nagar|pin\s*code|\b\d{6}\b)",text): add("GOV038","Offline business page without address",Severity.MEDIUM,"Offline store page added without a findable physical address/PIN.","Show full address, PIN, phone, hours, map link.","Consumer/Shop Act norms")
+            if not re.search(r"(?i)(licen[cs]e|gstin|fssai|shop act|trade licen)",text): add("GOV035","Offline business licence not displayed",Severity.LOW,"No Shop Act/trade/GST/FSSAI licence marker on offline business page.","Display applicable licence numbers at premises and website.","State Shop Act/GST/FSSAI")
+        if _FOOD.search(text) and _COMMERCE.search(text) and "fssai" not in low:
+            add("GOV036B","Food ordering without FSSAI licence display",Severity.HIGH,"Food ordering added with no FSSAI licence number visible.","Display 14-digit FSSAI licence on site/app and premises.","FSSAI Act")
+    return out

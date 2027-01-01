@@ -25,7 +25,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fail-on", choices=[s.value for s in Severity], default="high",
                    help="exit 1 if any finding is at/above this severity (default high)")
     p.add_argument("--out", help="write report to this file instead of stdout")
+    p.add_argument("--check-updates", metavar="HTTPS_MANIFEST_URL",
+                   help="ONLINE (explicit): check rule-pack manifest; core review stays offline")
+    p.add_argument("--download-pack", metavar="PATH",
+                   help="with --check-updates: download pack to PATH after SHA-256 verify (never executed)")
     args = p.parse_args(argv)
+    if args.check_updates:
+        from .updates import check_updates, download_pack
+        print(json.dumps(check_updates(args.check_updates), indent=2))
+        if args.download_pack:
+            print(f"pack saved (verified, not executed): {download_pack(args.check_updates, args.download_pack)}")
+        return 0
 
     if args.repo: text = _git_diff(args.repo, args.rev)
     elif args.diff and args.diff != "-": text = Path(args.diff).read_text(encoding="utf-8", errors="replace")
