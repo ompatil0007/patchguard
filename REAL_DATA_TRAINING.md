@@ -285,3 +285,46 @@ its patch / prioritise within similar code, NOT to rank arbitrary
 functions; neural3m (0.697) and the Step 1 big model (0.837) remain
 the ranking signals. Still not a judge: precision ~0.54 at the
 validation threshold. Deterministic rules remain the verdict.
+
+## Step 3 structural channel + calibrated ensemble with abstention (2027-01-02)
+
+Next logical reliability step after Step 2 tokens: tokens cannot see
+whether a sink is guarded, so a diverse structural/data-flow channel
+was added (`src/patchguard/structfeat.py`, 91 features, 92 parameters:
+guard-before-sink, unchecked allocation, alloc/free balance, sink vs
+safe-API balance, null/bounds-check, deref/arith/cast densities; no
+explicit length feature). Pairwise ranking + BCE on paired PrimeVul
+train only, 5-seed averaging, numpy training (no PyTorch needed),
+stdlib inference. Blend weight (0.80 token / 0.20 structural), Platt
+calibration and the abstention band were selected on paired
+validation only; test reported once. Retrain: `patchguard
+--train-struct`; score: `patchguard --struct FILE`.
+
+Experiments that did NOT help, recorded honestly: structural-only
+paired test AUC 0.525 / pair accuracy 0.566 (weak alone, and its
+length-controlled pair accuracy is below chance -- it partly learns
+complexity); char 3-5-gram hashed model paired test AUC 0.539 / pair
+0.729-0.733 but blend weight selected on validation was 1.0 token
+(no gain). A pretrained code language model remains the bigger
+untried step; it needs a download + heavier CPU/GPU than this
+environment, so it was not faked here.
+
+Shipped ensemble results:
+
+| Model | Paired valid AUC / pair acc | Paired test AUC / pair acc | Test pair acc, length-controlled |
+|---|---:|---:|---:|
+| token (Step 2) | 0.568 / 0.758 | 0.557 / 0.724 | 0.659 (255 pairs) |
+| structural alone | 0.532 / 0.565 | 0.525 / 0.566 | 0.447 (255 pairs) |
+| **ensemble 0.8 token + 0.2 struct** | **0.566 / 0.769** | **0.556 / 0.738** | **0.678 (255 pairs)** |
+
+Reliability gain is in pair accuracy (+1.4 pts test, +1.9 pts
+length-controlled) and in knowing when to abstain, not AUC (flat).
+Calibrated selective prediction: abstaining on the middle band
+(validation-selected) keeps 62.3% coverage on test at accuracy
+0.568 vs 0.538 overall; Brier 0.248, ECE 0.009 -- probabilities are
+honestly near 0.5, because the signal is weak. The ensemble still
+anti-correlates on unpaired ranking (AUC 0.348 subsample): use it
+to compare code against its patch, not to rank arbitrary functions;
+neural3m/big remain ranking signals. Still not a judge; the
+deterministic rule engine remains the verdict, and abstention hands
+uncertain cases to it / a human instead of guessing.

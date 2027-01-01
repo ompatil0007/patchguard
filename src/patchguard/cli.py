@@ -77,7 +77,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--token", metavar="FILE",
                    help="score FILE with the trained token model "
                         "(stdlib inference; prioritisation signal)")
+    p.add_argument("--train-struct", action="store_true",
+                   help="Step 3: train structural/data-flow channel + "
+                        "calibrated token ensemble with abstention "
+                        "(numpy; offline data)")
+    p.add_argument("--struct", metavar="FILE",
+                   help="score FILE with Step 3 ensemble "
+                        "(token+structural, calibrated, may abstain)")
     args = p.parse_args(argv)
+    if args.struct:
+        from .structfeat import predict_ensemble
+        print(json.dumps(predict_ensemble(
+            Path(args.struct).read_text(errors="replace")), indent=2))
+        return 0
+    if args.train_struct:
+        from .structfeat import train_struct
+        try:
+            result = train_struct()
+        except FileNotFoundError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.token:
         from .tokenfeat import predict_token
         print(json.dumps(predict_token(
