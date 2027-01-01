@@ -155,3 +155,21 @@ Semgrep/Nuclei result ingestion, offline network-inventory analysis and
 watch snapshots. Deliberately still NOT done: attacking live systems,
 sending payloads, auto-rewriting source, or running containers — those
 stay human-approved, sandbox-only steps. 46 tests.
+
+## v1.0 — Full system: UI + Backend + Database + Deep Agents + Trainable Multi-Model
+
+Fresh, offline, zero-dependency (Python stdlib only), no process skipped:
+
+```bash
+PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
+# open http://127.0.0.1:8000  (web/ console)
+```
+
+- **UI/UX** `web/` — premium security console, dark/light, charts, findings triage, agents & models views, accessible, responsive, no CDN.
+- **Backend** `src/patchguard/server.py` — stdlib HTTP API: `/api/health /api/stats /api/review /api/scan /api/train /api/models /api/agents/run`, security headers, scan-root fence, secret redaction.
+- **Database** `src/patchguard/database.py` — SQLite (WAL, migrations, indexes): scans, findings, agents_runs, models, training_runs, audit_log, patch_memory. Server persists every review/scan.
+- **Deep Agents** `src/patchguard/deepagents.py` — planner → 10 specialists → fact-checker → council voting → reasoning trees.
+- **Trainable Multi-Model** `src/patchguard/mlmodels.py` — 6 models from scratch (logistic regression, naive Bayes, decision tree, random-forest-lite, MLP neural net, isolation anomaly) + ensemble, trained offline, weights in `models/patchguard_ml.json`. Metrics are on synthetic labelled data — labelled as such, not real-world accuracy.
+- **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
+
+Tests: `python3 -m unittest discover -s tests` — 103 tests.

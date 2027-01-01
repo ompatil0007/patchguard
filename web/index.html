@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="PatchGuard — premium offline security console for patch review, repository scanning, agents and models.">
+  <title>PatchGuard — Security Console</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23c8f169' d='M32 3 56 12v20c0 15-10 24-24 29C18 56 8 47 8 32V12z'/%3E%3Cpath fill='%230b100c' d='M22 20h13a10 10 0 0 1 0 20h-6v9h-7z'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to console</a>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="shell">
+    <!-- ── Rail ─────────────────────────────────────────────── -->
+    <aside class="rail" aria-label="Primary">
+      <a class="brand" href="#top" aria-label="PatchGuard home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" role="img"><path d="M32 3 56 12v20c0 15-10 24-24 29C18 56 8 47 8 32V12z"/><path class="brand-cut" d="M22 20h13a10 10 0 0 1 0 20h-6v9h-7z"/></svg>
+        </span>
+        <span class="brand-word">Patch<em>Guard</em></span>
+        <span class="brand-sub">SECURITY CONSOLE</span>
+      </a>
+
+      <nav class="rail-nav" aria-label="Console sections">
+        <a href="#overview" data-nav><span class="nav-idx">01</span> Overview</a>
+        <a href="#review" data-nav><span class="nav-idx">02</span> Patch review</a>
+        <a href="#findings" data-nav><span class="nav-idx">03</span> Findings <span class="nav-count" id="navFindingCount" hidden>0</span></a>
+        <a href="#agents" data-nav><span class="nav-idx">04</span> Agents</a>
+        <a href="#models" data-nav><span class="nav-idx">05</span> Models</a>
+      </nav>
+
+      <div class="rail-foot">
+        <div class="health-card" role="status" aria-live="polite">
+          <span class="pulse" id="healthPulse" aria-hidden="true"></span>
+          <div>
+            <strong id="healthLabel">Checking backend…</strong>
+            <small id="healthDetail">GET /api/health</small>
+          </div>
+        </div>
+        <p class="rail-note">Offline-first. No CDN, no trackers.<br>Your diff never leaves this host.</p>
+        <div class="rail-actions">
+          <button class="btn btn-ghost btn-sm" id="themeToggle" type="button" aria-pressed="false">
+            <span aria-hidden="true" id="themeIcon">◐</span> <span id="themeLabel">Light</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" id="refreshBtn" type="button">↻ Refresh</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ── Main ─────────────────────────────────────────────── -->
+    <main class="main" id="main" tabindex="-1">
+      <header class="topbar" id="top">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> PATCH INTELLIGENCE · LOCAL</p>
+          <h1>Don’t merge<br><span class="h1-accent">blind.</span></h1>
+        </div>
+        <div class="topbar-side">
+          <p class="lede">Review a diff, scan a tree, interrogate the agents — and get a verdict you can defend in the PR thread.</p>
+          <div class="topbar-meta" aria-label="Session">
+            <span>API <code id="apiBaseLabel">same-origin</code></span>
+            <span class="dot-sep" aria-hidden="true"></span>
+            <span id="clock" aria-label="Local time">—</span>
+            <span class="dot-sep" aria-hidden="true"></span>
+            <span><kbd>Ctrl</kbd>+<kbd>↵</kbd> review</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="alert" id="apiAlert" role="alert" hidden>
+        <strong>Backend unreachable.</strong>
+        <span id="apiAlertText">Start the PatchGuard server, then refresh. You can still explore the console with clearly-labelled demo data.</span>
+        <button class="btn btn-sm btn-dark" id="demoBtn" type="button">Load demo data</button>
+        <button class="btn btn-sm btn-ghost" id="alertDismiss" type="button" aria-label="Dismiss alert">Dismiss</button>
+      </div>
+
+      <!-- Overview -->
+      <section id="overview" class="section" aria-labelledby="overviewTitle">
+        <div class="section-head">
+          <h2 id="overviewTitle"><span class="sec-idx">01</span> Overview</h2>
+          <p id="statsUpdated" class="muted">Waiting for /api/stats…</p>
+        </div>
+
+        <div class="kpi-grid" id="kpiGrid" aria-live="polite">
+          <article class="kpi kpi-hero">
+            <p class="kpi-label">Current verdict</p>
+            <p class="verdict-word" id="verdictWord">—</p>
+            <p class="kpi-sub" id="verdictSub">Run a review or scan to get a verdict.</p>
+            <span class="verdict-stamp" id="verdictStamp" aria-hidden="true">PENDING</span>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label">Risk score</p>
+            <p class="kpi-value"><span id="riskValue">—</span><small>/100</small></p>
+            <div class="risk-track" role="meter" id="riskMeter" aria-label="Risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span id="riskFill"></span>
+            </div>
+            <p class="kpi-sub" id="riskBand">No score yet</p>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label">Findings</p>
+            <p class="kpi-value" id="kpiFindings">—</p>
+            <p class="kpi-sub" id="kpiFindingsSub">across last run</p>
+          </article>
+          <article class="kpi">
+            <p class="kpi-label">Reviews · scans</p>
+            <p class="kpi-value" id="kpiRuns">—</p>
+            <p class="kpi-sub" id="kpiRunsSub">from /api/stats</p>
+          </article>
+        </div>
+
+        <div class="chart-grid">
+          <article class="panel chart-panel">
+            <header><h3>Severity mix</h3><span class="panel-tag">CANVAS</span></header>
+            <div class="chart-wrap">
+              <canvas id="severityChart" width="360" height="240" role="img" aria-label="Donut chart of findings by severity"></canvas>
+              <ul class="legend" id="severityLegend"></ul>
+            </div>
+            <p class="chart-empty" id="severityEmpty">No findings yet — the ring fills after a run.</p>
+          </article>
+
+          <article class="panel chart-panel">
+            <header><h3>Risk by category</h3><span class="panel-tag">CANVAS</span></header>
+            <div class="chart-wrap chart-wrap-wide">
+              <canvas id="categoryChart" width="560" height="240" role="img" aria-label="Bar chart of findings by category"></canvas>
+            </div>
+            <p class="chart-empty" id="categoryEmpty">Categories appear once findings carry them.</p>
+          </article>
+
+          <article class="panel chart-panel">
+            <header><h3>Risk gauge</h3><span class="panel-tag">LIVE</span></header>
+            <div class="chart-wrap gauge-wrap">
+              <canvas id="gaugeChart" width="320" height="200" role="img" aria-label="Gauge showing current risk score"></canvas>
+              <p class="gauge-caption" id="gaugeCaption">Awaiting first score</p>
+            </div>
+          </article>
+        </div>
+
+        <details class="raw-stats panel">
+          <summary>Raw stats payload <span class="muted">— exactly what /api/stats returned</span></summary>
+          <pre id="rawStats" tabindex="0">No stats loaded yet.</pre>
+        </details>
+      </section>
+
+      <!-- Review + scan -->
+      <section id="review" class="section" aria-labelledby="reviewTitle">
+        <div class="section-head">
+          <h2 id="reviewTitle"><span class="sec-idx">02</span> Patch review</h2>
+          <p class="muted">Paste a unified diff. Agents can re-examine the same patch.</p>
+        </div>
+
+        <div class="work-grid">
+          <article class="panel editor-panel">
+            <header class="editor-head">
+              <div class="tabs" role="tablist" aria-label="Input mode">
+                <button role="tab" id="tab-diff" aria-selected="true" aria-controls="panel-diff" type="button">Diff</button>
+                <button role="tab" id="tab-scan" aria-selected="false" aria-controls="panel-scan" type="button" tabindex="-1">Scan path</button>
+              </div>
+              <span class="editor-meta" id="diffMeta">0 lines · 0 chars</span>
+            </header>
+
+            <div id="panel-diff" role="tabpanel" aria-labelledby="tab-diff">
+              <label class="sr-only" for="diffInput">Unified diff to review</label>
+              <div class="editor">
+                <pre class="line-numbers" id="lineNumbers" aria-hidden="true">1</pre>
+                <textarea id="diffInput" spellcheck="false" autocomplete="off" autocapitalize="off"
+                  placeholder="diff --git a/auth.py b/auth.py&#10;@@ -12,3 +12,4 @@&#10;+    query = f&quot;SELECT * FROM users WHERE id={uid}&quot;"></textarea>
+              </div>
+              <div class="editor-actions">
+                <button class="btn btn-primary" id="reviewBtn" type="button">Review patch <span aria-hidden="true">→</span></button>
+                <button class="btn btn-outline" id="agentsBtn" type="button">Run agents on diff</button>
+                <button class="btn btn-ghost" id="sampleBtn" type="button">Insert risky sample</button>
+                <label class="btn btn-ghost file-btn">
+                  Load .diff / .patch
+                  <input type="file" id="diffFile" accept=".diff,.patch,.txt,text/plain" class="sr-only">
+                </label>
+                <button class="btn btn-ghost" id="clearBtn" type="button">Clear</button>
+              </div>
+            </div>
+
+            <div id="panel-scan" role="tabpanel" aria-labelledby="tab-scan" hidden>
+              <form id="scanForm" class="scan-form">
+                <label for="scanPath">Path on the server to scan</label>
+                <div class="scan-row">
+                  <input id="scanPath" type="text" placeholder="/path/to/repository" autocomplete="off" spellcheck="false">
+                  <button class="btn btn-primary" id="scanBtn" type="submit">Scan path <span aria-hidden="true">→</span></button>
+                </div>
+                <p class="muted small">Sent as <code>POST /api/scan {"path": "…"}</code>. The path is resolved by the backend, not your browser.</p>
+                <div class="quick-paths" aria-label="Quick paths">
+                  <button type="button" class="chip" data-path=".">. (server cwd)</button>
+                  <button type="button" class="chip" data-path="./src">./src</button>
+                  <button type="button" class="chip" data-path="./examples">./examples</button>
+                </div>
+              </form>
+            </div>
+
+            <p class="run-status" id="runStatus" role="status" aria-live="polite"></p>
+          </article>
+
+          <aside class="panel verdict-panel" aria-labelledby="verdictPanelTitle">
+            <header><h3 id="verdictPanelTitle">Verdict brief</h3><span class="panel-tag" id="briefSource">IDLE</span></header>
+            <p class="brief-verdict" id="briefVerdict">No run yet.</p>
+            <p class="brief-summary" id="briefSummary">Your summary, top risk and recommended next step will land here — written for a human reviewer, not a log file.</p>
+            <dl class="brief-grid">
+              <div><dt>Top severity</dt><dd id="briefTop">—</dd></div>
+              <div><dt>Confidence</dt><dd id="briefConfidence">—</dd></div>
+              <div><dt>Files touched</dt><dd id="briefFiles">—</dd></div>
+              <div><dt>Duration</dt><dd id="briefDuration">—</dd></div>
+            </dl>
+            <div class="brief-next">
+              <span>Next step</span>
+              <p id="briefNext">Paste a diff and press Review patch.</p>
+            </div>
+            <div class="brief-actions">
+              <button class="btn btn-outline btn-sm" id="copyReportBtn" type="button" disabled>Copy report (Markdown)</button>
+              <button class="btn btn-ghost btn-sm" id="downloadReportBtn" type="button" disabled>Download .md</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Findings -->
+      <section id="findings" class="section" aria-labelledby="findingsTitle">
+        <div class="section-head">
+          <h2 id="findingsTitle"><span class="sec-idx">03</span> Findings</h2>
+          <div class="findings-tools">
+            <label class="sr-only" for="findingSearch">Search findings</label>
+            <input id="findingSearch" type="search" placeholder="Search title, file, rule…  ( / )">
+            <label class="sr-only" for="severityFilter">Filter by severity</label>
+            <select id="severityFilter">
+              <option value="all">All severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+              <option value="info">Info</option>
+            </select>
+            <label class="sr-only" for="findingSort">Sort findings</label>
+            <select id="findingSort">
+              <option value="severity">Sort: severity</option>
+              <option value="file">Sort: file</option>
+              <option value="confidence">Sort: confidence</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sev-filter-row" id="sevPills" role="group" aria-label="Quick severity filters"></div>
+        <div id="findingsList" class="findings-list" aria-live="polite"></div>
+        <div class="empty-state" id="findingsEmpty">
+          <span class="empty-mark" aria-hidden="true">◇</span>
+          <h3>Nothing flagged — yet.</h3>
+          <p>Run a review or scan. Findings will be ranked, explained and tied to a file and line.</p>
+        </div>
+      </section>
+
+      <!-- Agents -->
+      <section id="agents" class="section" aria-labelledby="agentsTitle">
+        <div class="section-head">
+          <h2 id="agentsTitle"><span class="sec-idx">04</span> Agents</h2>
+          <p class="muted">Independent examiners over the same diff — <code>POST /api/agents/run</code></p>
+        </div>
+        <div class="agents-grid" id="agentsGrid" aria-live="polite"></div>
+        <div class="empty-state" id="agentsEmpty">
+          <span class="empty-mark" aria-hidden="true">◎</span>
+          <h3>The panel is waiting.</h3>
+          <p>“Run agents on diff” convenes them. Each agent reports its own verdict, confidence and evidence.</p>
+        </div>
+      </section>
+
+      <!-- Models -->
+      <section id="models" class="section" aria-labelledby="modelsTitle">
+        <div class="section-head">
+          <h2 id="modelsTitle"><span class="sec-idx">05</span> Models</h2>
+          <div class="models-actions">
+            <button class="btn btn-outline btn-sm" id="modelsBtn" type="button">↻ Reload models</button>
+            <button class="btn btn-primary btn-sm" id="trainBtn" type="button">Train model</button>
+          </div>
+        </div>
+        <p class="run-status" id="trainStatus" role="status" aria-live="polite"></p>
+        <div class="models-grid" id="modelsGrid" aria-live="polite"></div>
+        <div class="empty-state" id="modelsEmpty">
+          <span class="empty-mark" aria-hidden="true">▦</span>
+          <h3>No models reported.</h3>
+          <p><code>GET /api/models</code> returned nothing yet — train one, or check the backend.</p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>PatchGuard · local security console</span>
+        <span class="muted">Endpoints: <code>/api/health</code> <code>/api/stats</code> <code>/api/review</code> <code>/api/scan</code> <code>/api/train</code> <code>/api/models</code> <code>/api/agents/run</code></span>
+        <a href="#top">Back to top ↑</a>
+      </footer>
+    </main>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
