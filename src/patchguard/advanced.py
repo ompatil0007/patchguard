@@ -130,6 +130,16 @@ def doctor() -> dict:
     from .rules import RULES
     cats = {}
     for r in RULES: cats[r.category] = cats.get(r.category, 0) + 1
-    return {"python": sys.version.split()[0], "offline": True,
-            "network_in_review": False, "api_keys_needed": False,
-            "rules": len(RULES), "rules_by_category": cats}
+    import importlib.util
+    from pathlib import Path
+    from . import __version__
+    models_dir = Path(__file__).resolve().parents[2] / "models"
+    models = {f.name: f.stat().st_size
+              for f in sorted(models_dir.glob("*.json"))} \
+        if models_dir.is_dir() else {}
+    return {"version": __version__, "python": sys.version.split()[0],
+            "offline": True, "network_in_review": False,
+            "api_keys_needed": False, "rules": len(RULES),
+            "rules_by_category": cats, "models": models,
+            "optional_deps": {name: importlib.util.find_spec(name) is not None
+                              for name in ("numpy", "torch")}}

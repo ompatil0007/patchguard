@@ -15,6 +15,23 @@ def _git_diff(repo: str, rev: str) -> str:
     return proc.stdout
 
 def main(argv: list[str] | None = None) -> int:
+    # Friendly errors, never a traceback, for the mistakes users
+    # actually make: missing file, directory instead of file, or an
+    # optional ML dependency (numpy/torch) not installed.
+    try:
+        return _run(argv)
+    except (FileNotFoundError, IsADirectoryError, PermissionError) as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
+        return 2
+    except ModuleNotFoundError as exc:
+        print(json.dumps({"status": "error",
+                          "error": f"optional dependency missing: {exc.name}; "
+                                   "install with: pip install 'patchguard[ml]' "
+                                   "(training: 'patchguard[train]')"}),
+              file=sys.stderr)
+        return 2
+
+def _run(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="patchguard", description="Offline CodeRabbit-style diff review agent")
     src = p.add_mutually_exclusive_group()
     src.add_argument("--diff", help="path to a unified diff file ('-' for stdin)")

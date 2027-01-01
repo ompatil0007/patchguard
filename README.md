@@ -102,12 +102,15 @@ diff text ─▶ parse_diff ─▶ rules engine ─▶ risk + verdict ─▶ Mar
                     optional validated LLM findings
 ```
 
-Pure Python 3.10+ standard library. No dependencies.
+Core review/scan and token/struct inference: pure Python 3.10+
+standard library, no dependencies. Optional extras: `pip install
+'patchguard[ml]'` (numpy, for neural3m inference / struct training)
+and `'patchguard[train]'` (numpy + PyTorch, for retraining).
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 46 tests
+python3 -m unittest discover -s tests -v   # 129 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule
@@ -119,8 +122,10 @@ all four report formats, the GitHub payload and the LLM validation guard.
 - Regex/AST-light rules: fast and predictable, but they can false-positive
   (each finding carries a confidence) and they don't understand cross-file
   data flow — that's what the optional LLM layer is for.
-- It reviews diffs, not whole repositories; pre-existing issues in untouched
-  lines are out of scope by design.
+- Diff review only flags added lines by design; use `--scan` for a
+  whole folder and `--selfdrive` for the sandbox attack/fix loop.
+- ML models are prioritisation signals, not judges: paired AUCs are
+  0.53-0.56, so the deterministic rule engine makes every verdict.
 
 ## License
 
@@ -170,10 +175,10 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Database** `src/patchguard/database.py` — SQLite (WAL, migrations, indexes): scans, findings, agents_runs, models, training_runs, audit_log, patch_memory. Server persists every review/scan.
 - **Deep Agents** `src/patchguard/deepagents.py` — planner → 10 specialists → fact-checker → council voting → reasoning trees.
 - **Trainable Multi-Model** `src/patchguard/mlmodels.py` — 6 models from scratch (logistic regression, naive Bayes, decision tree, random-forest-lite, MLP neural net, isolation anomaly) + ensemble, trained offline, weights in `models/patchguard_ml.json`. Metrics are on synthetic labelled data — labelled as such, not real-world accuracy.
-- **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2 neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md`.
+- **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2a neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md` (2a = neural3m, 2b = token features below).
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
-Tests: `python3 -m unittest discover -s tests` — 126 tests.
+Tests: `python3 -m unittest discover -s tests` — 129 tests.
 
 ## Self-driven sandbox mode (v1.1)
 
@@ -184,7 +189,7 @@ PYTHONPATH=src python3 -m patchguard --selfdrive /path/to/repo --out /tmp/patchg
 # result.json + sandbox/ + patch diff in /tmp/patchguard-out; status awaiting_owner_approval
 ```
 
-## Step 2 token features + SelfDrive on real projects (2027-01-02)
+## Step 2b token features + SelfDrive on real projects (2027-01-02)
 
 Token n-gram model (`src/patchguard/tokenfeat.py`, 786,433 params):
 hashed raw+normalised unigrams/bigrams, pairwise ranking + BCE on
@@ -217,3 +222,12 @@ token 0.557), pair accuracy 0.738 (token 0.724), length-controlled
 0.538 overall, ECE 0.009. Structural alone is weak (AUC 0.525) and
 char n-grams gave no blend gain -- both recorded in
 `REAL_DATA_TRAINING.md`. Still a prioritisation signal, not a judge.
+
+## Validation (2027-01-02)
+
+Steps 1-3 re-validated end to end; see `VALIDATION_2027-01-02.md`.
+Local tree matched the live repo file-for-file (blob hashes) before
+fixes. Gaps found and fixed: fresh-clone test discovery error
+(`test_bigtrain` relied on PYTHONPATH), CLI tracebacks on missing
+files, stale test counts/limits in this README, undeclared optional
+ML dependencies, and `--doctor` not reporting models/deps.

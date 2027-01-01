@@ -4,13 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "patchguard"
-version = "1.0.0"
+version = "1.1.0"
 description = "Offline, deterministic, CodeRabbit-style diff review agent"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Om K. Patil" }]
 dependencies = []
+
+[project.optional-dependencies]
+# Core review/scan/token/struct inference is stdlib-only. neural3m
+# inference + struct training need numpy; neural3m/token training
+# additionally need PyTorch (CPU is enough).
+ml = ["numpy"]
+train = ["numpy", "torch"]
 
 [project.scripts]
 patchguard = "patchguard.cli:main"
