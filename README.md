@@ -170,6 +170,7 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Database** `src/patchguard/database.py` — SQLite (WAL, migrations, indexes): scans, findings, agents_runs, models, training_runs, audit_log, patch_memory. Server persists every review/scan.
 - **Deep Agents** `src/patchguard/deepagents.py` — planner → 10 specialists → fact-checker → council voting → reasoning trees.
 - **Trainable Multi-Model** `src/patchguard/mlmodels.py` — 6 models from scratch (logistic regression, naive Bayes, decision tree, random-forest-lite, MLP neural net, isolation anomaly) + ensemble, trained offline, weights in `models/patchguard_ml.json`. Metrics are on synthetic labelled data — labelled as such, not real-world accuracy.
+- **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there.
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
 Tests: `python3 -m unittest discover -s tests` — 103 tests.

@@ -51,7 +51,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run-target-tests", action="store_true",
                    help="SelfDrive only: run unittest in the sandbox (timeout, stripped env); "
                         "off by default so target code is never executed")
+    # Real-data training: PrimeVul paired splits already downloaded into
+    # data/real/primevul/ (gitignored); training itself is fully offline.
+    p.add_argument("--train-real", action="store_true",
+                   help="train 6 models + stacking ensemble on real PrimeVul "
+                        "paired data (offline; see REAL_DATA_TRAINING.md)")
+    p.add_argument("--real-data-dir", metavar="PATH",
+                   help="PrimeVul paired JSONL directory (default data/real/primevul)")
     args = p.parse_args(argv)
+    if args.train_real:
+        from .realtrain import train_real
+        try:
+            result = train_real(data_dir=args.real_data_dir)
+        except FileNotFoundError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.selfdrive:
         if args.diff or args.repo or args.scan:
             p.error("--selfdrive cannot be combined with --diff/--repo/--scan")
