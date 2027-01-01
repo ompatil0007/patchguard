@@ -23,7 +23,7 @@ RULES: list[Rule] = [
     "A credential-looking literal is committed in code.",
     "Move it to an environment variable / secret store and rotate the exposed value."),
  _r("SEC002","Dynamic code execution",Severity.CRITICAL,"security",
-    r"\b(eval|exec)\s*\(", "eval/exec executes arbitrary code.",
+    r"(?<![\w.])(eval|exec)\s*\(", "eval/exec executes arbitrary code.",
     "Replace with a safe parser or explicit dispatch table.", PY),
  _r("SEC002B","Dynamic code execution (JS)",Severity.CRITICAL,"security",
     r"(?<![\w$.])eval\s*\(|new\s+Function\s*\(",

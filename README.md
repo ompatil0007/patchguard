@@ -125,3 +125,6 @@ all four report formats, the GitHub payload and the LLM validation guard.
 ## License
 
 MIT © 2026 Om K. Patil
+
+## v0.3 — Cyphex-inspired (see CYPHEX_COMPARISON.md)
+Verify gate `--verify-after`, attack chains `--chains`, `--doctor`, patch memory, benchmark, regression-test generation. 132 rules, 40 tests, still offline zero-dep.

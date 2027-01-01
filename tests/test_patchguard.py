@@ -208,3 +208,27 @@ class FalsePositiveRegressionTests(unittest.TestCase):
         self.assertIn("SEC002B", self.ids(diff_for("a.ts", ["const f = new Function(code)"])))
         self.assertNotIn("SEC002B", self.ids(diff_for("a.js", ["const m = regex.exec(text)"])))
         self.assertNotIn("SEC002B", self.ids(diff_for("a.js", ['const s = "never eval(x)"'])))
+
+class TestAdvanced(unittest.TestCase):
+    DIFF = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+eval(x)\n"
+    FIXED = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -0,0 +1 @@\n+ast.literal_eval(x)\n"
+    def test_verify_gate_pass_and_suppression_fail(self):
+        from patchguard.advanced import verify_patch
+        self.assertEqual(verify_patch(self.DIFF, self.FIXED)["verdict"], "PASS")
+        bad = self.FIXED + "+eval(y)  # nosec\n"
+        self.assertEqual(verify_patch(self.DIFF, bad)["verdict"], "FAIL")
+    def test_patch_memory_and_hash(self):
+        from patchguard.advanced import PatchMemory, semantic_hash
+        m = PatchMemory(); m.remember("SEC002","CWE-95","eval( 1 )","literal_eval")
+        self.assertEqual(len(m.recall("SEC002","eval( 2 )")), 1)
+        self.assertEqual(semantic_hash("eval(1)"), semantic_hash("eval( 9 )"))
+    def test_chains_benchmark_doctor_context_regression(self):
+        from patchguard.advanced import attack_chains, benchmark, doctor, enclosing_context, regression_test
+        from patchguard.engine import review_diff
+        r = review_diff(self.DIFF + "+api_key = 'abcdefgh12345678'\n")
+        self.assertTrue(attack_chains(r.findings))
+        b = benchmark([(self.DIFF, {"SEC002"})]); self.assertEqual(b["recall"], 1.0)
+        self.assertTrue(doctor()["offline"]); self.assertGreater(doctor()["rules"], 100)
+        ctx = enclosing_context("import os\ndef f():\n    eval(x)\n    return 1\n", 3)
+        self.assertIn("def f", ctx); self.assertIn("import os", ctx)
+        self.assertIn("SEC002", regression_test(r.findings[0]))
