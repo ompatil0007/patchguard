@@ -173,3 +173,12 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
 Tests: `python3 -m unittest discover -s tests` — 103 tests.
+
+## Self-driven sandbox mode (v1.1)
+
+Detailed plan: `SELFDRIVE_PLAN.md`. Given a local clone of any repo, PatchGuard copies it to a sandbox (original/live repo untouched), runs simulated attack trials (10 specialists, no live requests, no untrusted code execution by default), auto-fixes in the sandbox, re-attacks/re-tests in a loop until clean or max rounds, and produces a detailed PDF report of every fix and where. Push to the target repo is blocked behind owner approval.
+
+```bash
+PYTHONPATH=src python3 -m patchguard --selfdrive /path/to/repo --out /tmp/patchguard-out --max-rounds 5
+# result.json + sandbox/ + patch diff in /tmp/patchguard-out; status awaiting_owner_approval
+```

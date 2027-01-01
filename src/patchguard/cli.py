@@ -24,7 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--format", choices=["markdown","json","sarif","github"], default="markdown")
     p.add_argument("--fail-on", choices=[s.value for s in Severity], default="high",
                    help="exit 1 if any finding is at/above this severity (default high)")
-    p.add_argument("--out", help="write report to this file instead of stdout")
+    p.add_argument("--out", help="write report to this file instead of stdout "
+                                  "(with --selfdrive: output DIRECTORY, result.json written inside)")
     p.add_argument("--check-updates", metavar="HTTPS_MANIFEST_URL",
                    help="ONLINE (explicit): check rule-pack manifest; core review stays offline")
     p.add_argument("--doctor", action="store_true", help="offline health/rules check")
@@ -41,7 +42,42 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--autofix", metavar="FILE", help="template auto-fix DRY-RUN diff for FILE (never writes)")
     p.add_argument("--rasp", choices=["js", "py"], help="print original RASP shield snippet")
     p.add_argument("--sandbox-plan", metavar="PATH", help="framework detect + proposed Dockerfile (executes nothing)")
+    # SelfDrive: sandbox copy -> scan -> simulated attacks -> fixes -> re-scan,
+    # ending at an owner-approval gate (never touches the original, no push).
+    p.add_argument("--selfdrive", metavar="PATH",
+                   help="SelfDrive loop on PATH (file/dir); fixes land only in --out/sandbox")
+    p.add_argument("--max-rounds", type=int, default=5,
+                   help="SelfDrive max scan/fix rounds (default 5)")
+    p.add_argument("--run-target-tests", action="store_true",
+                   help="SelfDrive only: run unittest in the sandbox (timeout, stripped env); "
+                        "off by default so target code is never executed")
     args = p.parse_args(argv)
+    if args.selfdrive:
+        if args.diff or args.repo or args.scan:
+            p.error("--selfdrive cannot be combined with --diff/--repo/--scan")
+        from .selfdrive import run_selfdrive
+        out_dir = Path(args.out or "patchguard-selfdrive-out")
+        try:
+            result = run_selfdrive(args.selfdrive, out_dir,
+                                   max_rounds=args.max_rounds,
+                                   run_tests=args.run_target_tests)
+        except (FileNotFoundError, ValueError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
+            return 2
+        out_dir.mkdir(parents=True, exist_ok=True)
+        result_path = out_dir / "result.json"
+        result_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({
+            "status": result["status"], "source": result["source"],
+            "sandbox": result["sandbox"], "result_json": str(result_path),
+            "before_count": result["before_count"],
+            "after_count": result["after_count"],
+            "fixes": len(result["fixes"]), "rounds": len(result["rounds"]),
+            "agents": result["agents"], "model_priority": result["model_priority"],
+            "approval_gate": result["approval_gate"],
+            "summary": result["summary"],
+        }, indent=2))
+        return 0
     if args.genome_benchmark or args.coevolve or args.rasp or args.sandbox_plan or args.autofix:
         from . import cyphex as cx
         if args.genome_benchmark: print(json.dumps(cx.benchmark_genome(), indent=2))
