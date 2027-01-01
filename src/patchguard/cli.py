@@ -58,7 +58,22 @@ def main(argv: list[str] | None = None) -> int:
                         "paired data (offline; see REAL_DATA_TRAINING.md)")
     p.add_argument("--real-data-dir", metavar="PATH",
                    help="PrimeVul paired JSONL directory (default data/real/primevul)")
+    # Step 1 reliability: FULL PrimeVul unpaired (~236k functions),
+    # same 73 features, class-weighted; see REAL_DATA_TRAINING.md.
+    p.add_argument("--train-big", action="store_true",
+                   help="Step 1: train on full PrimeVul unpaired data "
+                        "(offline; data/real/primevul_full/)")
     args = p.parse_args(argv)
+    if args.train_big:
+        from .bigtrain import train_big
+        try:
+            result = train_big()
+        except FileNotFoundError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.train_real:
         from .realtrain import train_real
         try:

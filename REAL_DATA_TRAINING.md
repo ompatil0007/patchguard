@@ -121,3 +121,62 @@ measuring leakage or templates, not real detection.
   faster training), add token n-gram features, or CVEfixes
   (CC BY 4.0) once the 12.7 GB archive is acceptable. Expect gains
   in AUC points, not miracles, without a code LM.
+
+## Step 1 (2027-01-01): bigger real dataset — full PrimeVul unpaired
+
+Same 73 features, only the data changed (one step at a time, so the
+gain is attributable). Full PrimeVul chronological splits via
+`huggingface.co/datasets/colin/PrimeVul` (upstream MIT; raw data in
+gitignored `data/real/primevul_full/`, never redistributed).
+Note: the `ussooraj/PrimeVul` mirror was tried first and rejected —
+it strips labels (all `score: 0`, conversation format).
+
+| Split | Rows | Vulnerable | Rate | Projects |
+|---|---:|---:|---:|---:|
+| Train | 175,797 | 4,862 | 2.77% | 631 |
+| Validation | 23,948 | 593 | 2.48% | 217 |
+| Test | 24,788 | 549 | 2.21% | 220 |
+
+Method: class-weighted (positive ×35.16) logistic regression,
+Gaussian naive Bayes, MLP 73→32→1 (numpy training only; saved
+weights `models/patchguard_ml_big.json`, inference pure stdlib via
+`patchguard.bigtrain.predict_big`), stacking on validation logits
+only, threshold = max F1 on validation (0.10). Feature extraction
+parallel + cached (`.npz` beside data); first run 400 s, cached
+retrain ~30 s. Retrain: `patchguard --train-big` after downloading
+`primevul_train/valid/test.jsonl` into `data/real/primevul_full/`.
+
+### Honest results — full test (24,788, imbalanced)
+
+Accuracy is a trap here: all-safe already scores 0.978. Headlines
+are AUC / PR-AUC (chance 0.022) / recall at fixed false-alarm rate.
+
+| Model | AUC | PR-AUC | Recall@1%FPR | Recall@5%FPR | P | R | F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Logistic | 0.831 | 0.118 | 0.122 | 0.361 | 0.062 | 0.754 | 0.114 |
+| Naive Bayes | 0.807 | 0.320 | 0.284 | 0.302 | 0.047 | 0.858 | 0.089 |
+| MLP | 0.826 | 0.104 | 0.093 | 0.330 | 0.065 | 0.743 | 0.120 |
+| **Ensemble** | **0.837** | **0.115** | **0.102** | **0.368** | **0.144** | **0.301** | **0.195** |
+
+Ensemble confusion at threshold 0.10: TP 165, FP 978, FN 384,
+TN 23,261; accuracy 0.945 (below all-safe 0.978 — expected when
+actually flagging things).
+
+### The honest catch — paired check got worse, not better
+
+On the paired test (vulnerable vs its own fixed version, 870 rows)
+the big model scores AUC **0.487**, below the paired-trained
+model's 0.539 and below chance. The 0.837 above is NOT comparable
+to 0.539: unpaired benign functions are mostly random project code,
+far easier to separate than a function from its own patch, and
+project/style confounds inflate ranking. So Step 1 verdict:
+
+- **Improved:** ranking arbitrary functions by vulnerability risk
+  (AUC 0.837, PR-AUC 5× chance, catches 37% of vulnerable at 5%
+  false-alarm rate) — useful prioritisation signal at scale.
+- **Not improved:** telling vulnerable code from its fixed version
+  (paired AUC 0.487). More of the same features/data does not fix
+  that; precision is still only ~14% at the F1 threshold.
+- Still not "reliable" as a judge. Deterministic rules remain the
+  verdict; ML prioritises. Next steps, one by one: Step 2 token
+  n-gram features, Step 3 code language model / longer training.
