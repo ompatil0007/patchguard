@@ -420,3 +420,67 @@ ECE 0.006. Unpaired ranking still anti-correlates (ensemble AUC
 remain ranking signals. Still not a judge; the deterministic rule
 engine remains the verdict. Next honest step remains a pretrained
 code language model (download + heavier compute), not faked here.
+
+## Step 6 pretrained code-model channel (2027-01-02)
+
+Step 5's own closing line named the next honest step: a pretrained
+code language model. Step 6 (`src/patchguard/pretrained.py`) uses
+`microsoft/codebert-base` (125M parameters, MIT, pretrained on
+CodeSearchNet) in INT8 ONNX form (`sekarkrishna/codebert-int8`,
+126 MB, MIT derivative, SHA-256 pinned in code), **frozen** -- a
+linear probe (pairwise ranking + BCE, Adam minibatch, 3-seed
+averaged, variant/L2 selected on paired validation) on its
+embeddings, blended into the Step 5 ensemble. No fine-tuning is
+claimed: that needs PyTorch/GPU-scale compute this environment
+(4 CPU, no torch) does not have. Weights are not in the repo;
+`patchguard --download-codebert` fetches them explicitly, then
+inference is offline via the `patchguard[pretrained]` extra
+(onnxruntime + tokenizers; tokenizers capped <1.0, whose API
+changed). First embedding run over the paired splits plus the
+unpaired subsample took ~46 minutes CPU and is cached under
+`data/pretrained/` (gitignored, resumable); retrain from cache is
+seconds. Retrain: `patchguard --train-pretrained`; score:
+`patchguard --pretrained FILE`.
+
+Two experiments, both recorded:
+
+1. **Plain head+tail 128 tokens: noise.** PrimeVul functions are
+   long (median 970-1,108 CodeBERT tokens per split), so 66% of
+   train pairs (65% valid, 69% test) had *identical* embeddings --
+   the fix sat in the unseen middle. Best probe (CLS pooler)
+   validation AUC 0.506, tie-aware pair accuracy 0.504; test AUC
+   0.505 / 0.513. A 0.1-step simplex blend selected pretrained
+   weight 0.0. Pair accuracy without tie handling (0.18) is
+   meaningless here -- ties counted as misses -- which is why
+   tie-aware pair accuracy is reported from this step on.
+2. **Sink/guard line selection + head+tail 192:** deterministic
+   top-20 relevant lines (keyword-scored, order preserved) before
+   truncation. Identical-pair fraction fell to 34% valid / 40%
+   test. Mean-pool probe beat CLS and concat on validation
+   (AUC 0.521, tie-aware pair 0.546, vs CLS 0.516/0.515, concat
+   0.516/0.515); test AUC 0.512, tie-aware pair 0.520. Still weak
+   alone, and unpaired ranking AUC 0.499 (chance) on the
+   2,093-row subsample.
+
+Blend family: Step 5 ensemble scaled by (1-wp) + wp*pretrained,
+wp on a 0.01 grid selected on validation only (the coarse grid
+had selected 0.0; wp=0.02 was the validation optimum, AUC
+0.5655 -> 0.5656, pair 0.775 -> 0.779):
+
+| Model | Paired valid AUC / pair acc | Paired test AUC / pair acc | Test pair acc, length-controlled |
+|---|---:|---:|---:|
+| pretrained probe alone | 0.521 / 0.377 (tie-aware 0.546) | 0.512 / 0.322 (tie-aware 0.520) | 0.290 |
+| Step 5 ensemble | 0.566 / 0.775 | 0.558 / 0.743 | 0.686 |
+| **Step 6 ensemble (wp=0.02)** | **0.566 / 0.779** | **0.558 / 0.752** | **0.706** |
+
+Test AUC is flat, pair accuracy +0.9 pts, length-controlled
++2.0 pts; selective prediction 61.0% coverage at accuracy 0.559
+vs 0.541 overall, ECE 0.006. Unpaired ranking still
+anti-correlates (ensemble AUC 0.334 subsample): paired comparison
+only; neural3m/big remain ranking signals. Plainly: frozen
+CodeBERT at a 192-token CPU budget adds a small diverse signal,
+not reliability. The durable Step 6 value is the working
+pretrained channel + explicit verified download path; the next
+real jump remains fine-tuning (or chunk-pooled full-function
+embeddings) on heavier compute. Still not a judge; the
+deterministic rule engine remains the verdict.

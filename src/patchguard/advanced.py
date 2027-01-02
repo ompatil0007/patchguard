@@ -142,4 +142,5 @@ def doctor() -> dict:
             "api_keys_needed": False, "rules": len(RULES),
             "rules_by_category": cats, "models": models,
             "optional_deps": {name: importlib.util.find_spec(name) is not None
-                              for name in ("numpy", "torch")}}
+                              for name in ("numpy", "torch",
+                                           "onnxruntime", "tokenizers")}}

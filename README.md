@@ -104,13 +104,14 @@ diff text ─▶ parse_diff ─▶ rules engine ─▶ risk + verdict ─▶ Mar
 
 Core review/scan and token/struct/taint/inter inference: pure Python 3.10+
 standard library, no dependencies. Optional extras: `pip install
-'patchguard[ml]'` (numpy, for neural3m inference / struct training)
-and `'patchguard[train]'` (numpy + PyTorch, for retraining).
+'patchguard[ml]'` (numpy, for neural3m inference / struct training),
+`'patchguard[train]'` (numpy + PyTorch, for retraining) and
+`'patchguard[pretrained]'` (onnxruntime + tokenizers, Step 6).
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 141 tests
+python3 -m unittest discover -s tests -v   # 147 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule
@@ -178,7 +179,7 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2a neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md` (2a = neural3m, 2b = token features below).
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
-Tests: `python3 -m unittest discover -s tests` — 141 tests.
+Tests: `python3 -m unittest discover -s tests` — 147 tests.
 
 ## Self-driven sandbox mode (v1.1)
 
@@ -267,3 +268,29 @@ ensemble paired AUC 0.558 (Step 4: 0.558), pair accuracy 0.743
 (Step 4: 0.738), length-controlled 0.686 (Step 4: 0.675); inter
 alone AUC 0.529. Small consistent gain, recorded in
 `REAL_DATA_TRAINING.md`. Still a prioritisation signal, not a judge.
+
+## Step 6 pretrained code-model channel (2027-01-02)
+
+Frozen `microsoft/codebert-base` (125M params, MIT) in INT8 ONNX
+form (126 MB, MIT derivative `sekarkrishna/codebert-int8`), linear
+probe only -- **no fine-tuning is claimed**. Weights are not in this
+repo: fetch them once with the explicit, SHA-256-pinned
+`patchguard --download-codebert`, after which inference is offline
+(`pip install 'patchguard[pretrained]'`). Input is reduced by
+deterministic sink/guard-relevant line selection (top 20 lines)
+plus head+tail truncation to 192 BPE tokens, because PrimeVul
+functions run to a median ~1,000 tokens and this CPU budget cannot
+embed them whole. Score: `patchguard --pretrained FILE`; retrain:
+`patchguard --train-pretrained` (embeddings cached under `data/`).
+
+Honest results: a first plain head+tail-128 experiment was noise
+(66% of pairs had identical embeddings -- the fix sat in the unseen
+middle; validation blend weight 0.0). With line selection the
+mean-pool probe reaches paired validation AUC 0.521 / tie-aware
+pair accuracy 0.546 and test AUC 0.512 / 0.520 (39.5% of test pairs
+still tie). Blended at the validation-selected weight 0.02 into
+the Step 5 ensemble: test AUC flat 0.558, pair accuracy
+0.743 -> 0.752, length-controlled 0.686 -> 0.706. Small, real,
+and far from a judge -- frozen embeddings at 192 tokens cannot
+match fine-tuning, which needs heavier compute than this
+environment. Full record in `REAL_DATA_TRAINING.md`.

@@ -27,7 +27,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "error",
                           "error": f"optional dependency missing: {exc.name}; "
                                    "install with: pip install 'patchguard[ml]' "
-                                   "(training: 'patchguard[train]')"}),
+                                   "(training: 'patchguard[train]', Step 6 "
+                                   "CodeBERT: 'patchguard[pretrained]')"}),
               file=sys.stderr)
         return 2
 
@@ -114,7 +115,45 @@ def _run(argv: list[str] | None = None) -> int:
     p.add_argument("--inter", metavar="FILE",
                    help="score FILE with Step 5 ensemble and print "
                         "inter-procedural flows (may abstain)")
+    p.add_argument("--download-codebert", action="store_true",
+                   help="ONLINE (explicit): download frozen INT8 "
+                        "CodeBERT weights (126 MB, MIT, sha256-"
+                        "pinned) for Step 6; inference then offline")
+    p.add_argument("--train-pretrained", action="store_true",
+                   help="Step 6: train linear probe on frozen "
+                        "CodeBERT embeddings + calibrated 5-way "
+                        "ensemble (onnxruntime; offline data, "
+                        "embeddings cached)")
+    p.add_argument("--pretrained", metavar="FILE",
+                   help="score FILE with Step 6 ensemble (frozen "
+                        "CodeBERT channel; may abstain)")
     args = p.parse_args(argv)
+    if args.download_codebert:
+        from .pretrained import download_codebert
+        try:
+            result = download_codebert()
+        except (OSError, RuntimeError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.pretrained:
+        from .pretrained import predict_pretrained
+        print(json.dumps(predict_pretrained(
+            Path(args.pretrained).read_text(errors="replace")),
+            indent=2))
+        return 0
+    if args.train_pretrained:
+        from .pretrained import train_pretrained
+        try:
+            result = train_pretrained()
+        except (FileNotFoundError, RuntimeError) as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.inter:
         from .interproc import predict_inter
         print(json.dumps(predict_inter(

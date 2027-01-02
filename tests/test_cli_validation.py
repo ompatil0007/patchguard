@@ -26,7 +26,9 @@ class T(unittest.TestCase):
                      "patchguard_token.json", "patchguard_struct.json"):
             self.assertIn(name, d["models"])
             self.assertGreater(d["models"][name], 0)
-        self.assertEqual(set(d["optional_deps"]), {"numpy", "torch"})
+        self.assertEqual(set(d["optional_deps"]),
+                         {"numpy", "torch", "onnxruntime",
+                          "tokenizers"})
 
     def test_bigtrain_test_module_importable_without_pythonpath(self):
         # Regression: test_bigtrain used to rely on PYTHONPATH=src, so a
