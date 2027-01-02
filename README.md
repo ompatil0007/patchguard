@@ -102,7 +102,7 @@ diff text ─▶ parse_diff ─▶ rules engine ─▶ risk + verdict ─▶ Mar
                     optional validated LLM findings
 ```
 
-Core review/scan and token/struct/taint inference: pure Python 3.10+
+Core review/scan and token/struct/taint/inter inference: pure Python 3.10+
 standard library, no dependencies. Optional extras: `pip install
 'patchguard[ml]'` (numpy, for neural3m inference / struct training)
 and `'patchguard[train]'` (numpy + PyTorch, for retraining).
@@ -110,7 +110,7 @@ and `'patchguard[train]'` (numpy + PyTorch, for retraining).
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v   # 135 tests
+python3 -m unittest discover -s tests -v   # 141 tests
 ```
 
 Covers diff parsing (new/deleted/binary files, line numbers), every rule
@@ -178,7 +178,7 @@ PYTHONPATH=src python3 -m patchguard.server --host 127.0.0.1 --port 8000
 - **Real-data training** `src/patchguard/realtrain.py` — same 6 architectures + stacking ensemble trained on real PrimeVul paired CVE functions (7,578 train / 960 validation / 870 test, MIT upstream, raw data gitignored, never redistributed), weights in `models/patchguard_ml_real.json`. Honest test result: ensemble accuracy 0.539, AUC 0.539 (chance = 0.500) — paired vulnerable-vs-fixed is hard for hand-crafted features. Full report: `REAL_DATA_TRAINING.md`. Retrain offline with `patchguard --train-real` after the one-time dataset download described there. **Step 1 bigger data:** full PrimeVul unpaired (175,797 train, 2.77% vulnerable), same 73 features, class-weighted logistic/GNB/MLP + stacking, weights `models/patchguard_ml_big.json`, retrain `patchguard --train-big`. Honest test: AUC 0.837, PR-AUC 0.115 (chance 0.022), precision 0.144/recall 0.301 — but paired vulnerable-vs-fixed AUC 0.487 (worse than paired-trained 0.539); unpaired ranking is an easier task, not proof of reliability. See Step 1 section in `REAL_DATA_TRAINING.md`. **Step 2a neural3m:** 3,000,130-parameter hybrid (token embedding + conv + hand-feature MLP + hashed n-gram linear channel) trained with anti-confusion mixed paired/matched-ranking batches; quantised weights `models/patchguard_neural3m.json`, score with `patchguard --neural3m FILE`, retrain `patchguard --train-neural3m` (PyTorch CPU). Honest quantised test: paired AUC 0.531, pair accuracy 0.664 (0.630 length-controlled), unpaired ranking AUC 0.697 -- above chance on both tasks, still a prioritisation signal, not a judge. See Step 2 section in `REAL_DATA_TRAINING.md` (2a = neural3m, 2b = token features below).
 - **Architecture** — see `ARCHITECTURE.md` (detailed workflow, diagrams, API, DB schema) and `FINAL_REPORT.md` (procedure, all processes).
 
-Tests: `python3 -m unittest discover -s tests` — 135 tests.
+Tests: `python3 -m unittest discover -s tests` — 141 tests.
 
 ## Self-driven sandbox mode (v1.1)
 
@@ -249,3 +249,21 @@ taint alone AUC 0.529, weak because ~half of pairs have identical
 taint features (fix invisible intra-procedurally). Marginal gain,
 recorded as such in `REAL_DATA_TRAINING.md`; the flow report is the
 durable value. Still a prioritisation signal, not a judge.
+
+## Step 5 inter-procedural channel (2027-01-02)
+
+Inter-procedural analysis (`src/patchguard/interproc.py`, 53
+features / 54 params): call graph + per-function summaries
+(parameter -> sink/guard/free/tainted-return) propagated through
+call chains, unknown-callee name semantics (check/copy/alloc/free/
+exec/format/input/lock), tainted argument positions, return value
+checked vs ignored, callback/function-pointer/recursion and
+double-free risk. `patchguard --inter FILE` prints the Step 5
+ensemble score (0.70 token + 0.20 structural + 0.00 taint + 0.10
+inter, validation-selected, Platt-calibrated, may abstain) plus the
+explainable inter-procedural flow list; retrain
+`patchguard --train-inter` (numpy, offline data). Honest test:
+ensemble paired AUC 0.558 (Step 4: 0.558), pair accuracy 0.743
+(Step 4: 0.738), length-controlled 0.686 (Step 4: 0.675); inter
+alone AUC 0.529. Small consistent gain, recorded in
+`REAL_DATA_TRAINING.md`. Still a prioritisation signal, not a judge.

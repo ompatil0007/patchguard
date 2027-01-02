@@ -108,7 +108,28 @@ def _run(argv: list[str] | None = None) -> int:
     p.add_argument("--taint", metavar="FILE",
                    help="score FILE with Step 4 ensemble and print "
                         "source->sink taint flows (may abstain)")
+    p.add_argument("--train-inter", action="store_true",
+                   help="Step 5: train inter-procedural channel + "
+                        "calibrated 4-way ensemble (numpy; offline data)")
+    p.add_argument("--inter", metavar="FILE",
+                   help="score FILE with Step 5 ensemble and print "
+                        "inter-procedural flows (may abstain)")
     args = p.parse_args(argv)
+    if args.inter:
+        from .interproc import predict_inter
+        print(json.dumps(predict_inter(
+            Path(args.inter).read_text(errors="replace")), indent=2))
+        return 0
+    if args.train_inter:
+        from .interproc import train_inter
+        try:
+            result = train_inter()
+        except FileNotFoundError as exc:
+            print(json.dumps({"status": "error", "error": str(exc)}),
+                  file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if args.taint:
         from .taintfeat import predict_taint
         print(json.dumps(predict_taint(

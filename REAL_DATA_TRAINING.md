@@ -372,3 +372,51 @@ plus a small diverse channel -- still not a judge; the deterministic
 rule engine remains the verdict. Next honest step remains a
 pretrained code language model (download + heavier compute) or
 inter-procedural analysis, neither faked here.
+
+## Step 5 inter-procedural channel (2027-01-02)
+
+Step 4 taint stops at the function boundary. Step 5
+(`src/patchguard/interproc.py`, 53 features / 54 params, no length
+feature) crosses it: defined functions get summaries from the taint
+engine (parameter -> unsanitised/sanitised sink, guarded, freed,
+tainted return) iterated to a fixpoint so summaries propagate
+through call chains (A calls B calls sink), and call sites passing
+tainted arguments into summarised callees are recorded as
+explainable inter-procedural flows. Unknown callees -- the common
+PrimeVul case, one function with callees not shown -- are classified
+by name semantics (check/validate, copy, alloc, free, exec, format,
+input, lock) and the call site analysed: tainted argument position,
+out-parameter, return assigned/checked/ignored, error-code test,
+callback registration, function-pointer call, recursion,
+double-free / use-after-callee-free risk. Pairwise ranking + BCE on
+paired PrimeVul train, 5-seed averaging, numpy training, stdlib
+inference. 4-way token+structural+taint+inter blend
+(0.70/0.20/0.00/0.10 -- validation dropped taint), Platt
+calibration and abstention band selected on paired validation only;
+test reported once. Retrain: `patchguard --train-inter`; score:
+`patchguard --inter FILE` (prints flows). Feature extraction is
+slower than earlier channels (~28 ms/function; full retrain ~11 min
+CPU in this environment).
+
+Honest results -- small but consistent paired gain:
+
+| Model | Paired valid AUC / pair acc | Paired test AUC / pair acc | Test pair acc, length-controlled |
+|---|---:|---:|---:|
+| inter alone | 0.522 / 0.610 | 0.529 / 0.602 | 0.510 (255 pairs) |
+| Step 4 ensemble | 0.569 / 0.769 | 0.558 / 0.738 | 0.675 (255 pairs) |
+| **Step 5 ensemble** | **0.566 / 0.775** | **0.558 / 0.743** | **0.686 (255 pairs)** |
+
+Test pair accuracy +0.5 pts and length-controlled +1.2 pts over
+Step 4, AUC flat (+0.001); validation AUC is -0.003 while pair
+accuracy is +0.6 pts (blend selected on AUC + pair accuracy).
+Inter alone is weak and its length-controlled pair accuracy is
+near chance -- on single-function PrimeVul rows there is usually no
+callee body to summarise, so the channel mostly sees call-site
+semantics; the summary machinery pays off on multi-function files
+(real repos), which PrimeVul cannot measure. Selective prediction:
+61.0% coverage at accuracy 0.565 vs 0.540 overall, Brier 0.248,
+ECE 0.006. Unpaired ranking still anti-correlates (ensemble AUC
+0.344, inter alone 0.395): paired comparison only; neural3m/big
+remain ranking signals. Still not a judge; the deterministic rule
+engine remains the verdict. Next honest step remains a pretrained
+code language model (download + heavier compute), not faked here.
